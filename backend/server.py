@@ -168,6 +168,10 @@ class MessageIn(BaseModel):
     media_type: Optional[str] = None
 
 
+class ReactIn(BaseModel):
+    emoji: str = Field(min_length=1, max_length=8)
+
+
 class AdIn(BaseModel):
     title: str = Field(min_length=1, max_length=80)
     description: str = Field(max_length=300, default="")
@@ -441,8 +445,26 @@ async def create_post(data: PostIn, user: dict = Depends(get_current_user)):
 
 @api.get("/posts")
 async def list_posts(skip: int = 0, limit: int = 10, user: dict = Depends(get_current_user)):
-    cursor = db.posts.find({"deleted_at": None}).sort("created_at", -1).skip(skip).limit(limit)
-    posts = await cursor.to_list(length=limit)
+    # Smart feed: boost people you follow and creators whose posts you've liked.
+    follows = await db.follows.find({"follower_id": user["_id"]}).to_list(length=2000)
+    followed_ids = [f["following_id"] for f in follows]
+    my_likes = await db.likes.find({"user_id": user["_id"]}).limit(500).to_list(length=500)
+    liked_post_ids = [l["post_id"] for l in my_likes]
+    liked_author_ids = []
+    if liked_post_ids:
+        liked_posts = await db.posts.find({"_id": {"$in": liked_post_ids}}).to_list(length=500)
+        liked_author_ids = list({p["user_id"] for p in liked_posts})
+    pipeline = [
+        {"$match": {"deleted_at": None}},
+        {"$addFields": {"score": {"$add": [
+            {"$cond": [{"$in": ["$user_id", followed_ids]}, 100, 0]},
+            {"$cond": [{"$in": ["$user_id", liked_author_ids]}, 25, 0]},
+        ]}}},
+        {"$sort": {"score": -1, "created_at": -1}},
+        {"$skip": skip},
+        {"$limit": limit},
+    ]
+    posts = await db.posts.aggregate(pipeline).to_list(length=limit)
     return {"posts": [await serialize_post(p, user["_id"]) for p in posts], "skip": skip, "limit": limit}
 
 
@@ -748,15 +770,42 @@ async def conversations(user: dict = Depends(get_current_user)):
     return {"conversations": out}
 
 
+def serialize_message(m: dict, viewer_id: str) -> dict:
+    reactions = m.get("reactions") or {}
+    counts: dict = {}
+    for emoji in reactions.values():
+        counts[emoji] = counts.get(emoji, 0) + 1
+    return {
+        "id": m["_id"], "text": m.get("text", ""), "media_path": m.get("media_path"),
+        "media_type": m.get("media_type"), "sender_id": m["sender_id"], "created_at": m["created_at"],
+        "reactions": counts, "my_reaction": reactions.get(viewer_id),
+    }
+
+
 @api.get("/conversations/{other_id}/messages")
 async def get_messages(other_id: str, user: dict = Depends(get_current_user)):
     cid = conv_id(user["_id"], other_id)
     msgs = await db.messages.find({"conversation_id": cid}).sort("created_at", 1).limit(200).to_list(length=200)
     other = await db.users.find_one({"_id": other_id})
     return {
-        "messages": [{"id": m["_id"], "text": m.get("text", ""), "media_path": m.get("media_path"), "media_type": m.get("media_type"), "sender_id": m["sender_id"], "created_at": m["created_at"]} for m in msgs],
+        "messages": [serialize_message(m, user["_id"]) for m in msgs],
         "other": {"id": other["_id"], "username": other.get("username"), "name": other.get("name"), "avatar_path": other.get("avatar_path")} if other else None,
     }
+
+
+@api.post("/messages/{message_id}/react")
+async def react_message(message_id: str, data: ReactIn, user: dict = Depends(get_current_user)):
+    msg = await db.messages.find_one({"_id": message_id})
+    if not msg:
+        raise HTTPException(404, "Message not found")
+    reactions = msg.get("reactions") or {}
+    key = f"reactions.{user['_id']}"
+    if reactions.get(user["_id"]) == data.emoji:
+        await db.messages.update_one({"_id": message_id}, {"$unset": {key: ""}})
+    else:
+        await db.messages.update_one({"_id": message_id}, {"$set": {key: data.emoji}})
+    fresh = await db.messages.find_one({"_id": message_id})
+    return serialize_message(fresh, user["_id"])
 
 
 @api.post("/conversations/{other_id}/messages")
@@ -779,7 +828,7 @@ async def send_message(other_id: str, data: MessageIn, user: dict = Depends(get_
          "$setOnInsert": {"_id": cid, "created_at": now_utc().isoformat()}},
         upsert=True,
     )
-    return {"id": msg["_id"], "text": msg["text"], "media_path": msg["media_path"], "media_type": msg["media_type"], "sender_id": user["_id"], "created_at": msg["created_at"]}
+    return serialize_message(msg, user["_id"])
 
 
 # ---------------------------------------------------------------------------

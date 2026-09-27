@@ -9,13 +9,19 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.emergent.hellosocial.d9ofwu"
+      "bundleIdentifier": "com.emergent.hellosocial.d9ofwu",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Take selfies and record videos to share",
+        "NSMicrophoneUsageDescription": "Record voice messages and video audio",
+        "NSPhotoLibraryUsageDescription": "Share photos and videos from your gallery"
+      }
     },
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
-        "backgroundColor": "#000000"
+        "backgroundColor": "#E11D48"
       },
+      "permissions": ["CAMERA", "RECORD_AUDIO"],
       "package": "com.emergent.hellosocial.d9ofwu"
     },
     "web": {
@@ -31,14 +37,16 @@
           "image": "./assets/images/splash-image.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#000000"
+          "backgroundColor": "#E11D48"
         }
       ],
       "expo-font",
       "expo-image",
       "expo-secure-store",
       "expo-web-browser",
-      "expo-status-bar"
+      "expo-status-bar",
+      "expo-video",
+      "expo-audio"
     ],
     "experiments": {
       "typedRoutes": true

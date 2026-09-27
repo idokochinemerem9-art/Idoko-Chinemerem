@@ -322,3 +322,226 @@ class TestRoast:
         assert r.status_code == 200, r.text
         j = r.json()
         assert "roast" in j and isinstance(j["roast"], str) and len(j["roast"].strip()) > 0
+
+
+
+# --------------------- Video upload + Video Post ---------------------
+def _tiny_mp4_bytes() -> bytes:
+    # 30-byte minimal MP4 header (ftyp box). Enough for the upload endpoint to accept and store.
+    # The endpoint only inspects the filename extension for storage, so any bytes work.
+    return b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom" + b"\x00" * 8
+
+
+def _tiny_jpeg_bytes() -> bytes:
+    img = Image.new("RGB", (64, 64), (140, 90, 50))
+    from PIL import ImageDraw
+    d = ImageDraw.Draw(img)
+    d.ellipse((10, 10, 54, 54), fill=(220, 180, 130), outline=(0, 0, 0))
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=80)
+    return buf.getvalue()
+
+
+class TestUploadAndVideoPost:
+    """Verify /api/upload accepts image AND video, and posting a video works."""
+
+    def test_upload_image(self, aisha_token):
+        r = requests.post(
+            f"{API}/upload",
+            headers=_auth(aisha_token),
+            files={"file": ("test.jpg", _tiny_jpeg_bytes(), "image/jpeg")},
+            timeout=30,
+        )
+        assert r.status_code == 200, r.text
+        j = r.json()
+        assert "path" in j and j["path"].endswith(".jpg")
+
+    def test_upload_video_mp4(self, aisha_token):
+        r = requests.post(
+            f"{API}/upload",
+            headers=_auth(aisha_token),
+            files={"file": ("clip.mp4", _tiny_mp4_bytes(), "video/mp4")},
+            timeout=30,
+        )
+        assert r.status_code == 200, r.text
+        j = r.json()
+        assert "path" in j and j["path"].endswith(".mp4")
+
+    def test_premium_start_window_and_create_image_and_video_posts(self, aisha_token):
+        # Try to ensure premium window is active so we can post more than once today.
+        sw = requests.post(f"{API}/premium/start-window", headers=_auth(aisha_token), timeout=30)
+        assert sw.status_code in (200, 400), sw.text
+        window_active = False
+        if sw.status_code == 200:
+            window_active = sw.json().get("window", {}).get("active", False)
+        else:
+            st = requests.get(f"{API}/premium/status", headers=_auth(aisha_token), timeout=30).json()
+            window_active = st.get("window", {}).get("active", False)
+
+        # Upload image
+        up_img = requests.post(
+            f"{API}/upload", headers=_auth(aisha_token),
+            files={"file": ("i.jpg", _tiny_jpeg_bytes(), "image/jpeg")}, timeout=30,
+        ).json()["path"]
+        # Upload video
+        up_vid = requests.post(
+            f"{API}/upload", headers=_auth(aisha_token),
+            files={"file": ("v.mp4", _tiny_mp4_bytes(), "video/mp4")}, timeout=30,
+        ).json()["path"]
+
+        # Create image post
+        img_post = requests.post(
+            f"{API}/posts", headers=_auth(aisha_token),
+            json={"media_path": up_img, "media_type": "image", "caption": "TEST_img_post"}, timeout=30,
+        )
+        if not window_active and img_post.status_code == 403:
+            pytest.skip("aisha window not active and free 1/day already used; cannot create posts today.")
+        assert img_post.status_code == 200, img_post.text
+        assert img_post.json()["media_type"] == "image"
+
+        # Create video post
+        vid_post = requests.post(
+            f"{API}/posts", headers=_auth(aisha_token),
+            json={"media_path": up_vid, "media_type": "video", "caption": "TEST_vid_post"}, timeout=30,
+        )
+        assert vid_post.status_code == 200, vid_post.text
+        vid = vid_post.json()
+        assert vid["media_type"] == "video"
+        assert vid["media_path"].endswith(".mp4")
+        video_post_id = vid["id"]
+
+        # Verify appears in GET /api/posts
+        feed = requests.get(f"{API}/posts?skip=0&limit=30", headers=_auth(aisha_token), timeout=30).json()["posts"]
+        found = next((p for p in feed if p["id"] == video_post_id), None)
+        assert found is not None, "created video post not present in feed"
+        assert found["media_type"] == "video"
+
+        # Verify appears in author profile GET /api/users/{id}.posts with media_type video
+        me = requests.get(f"{API}/auth/me", headers=_auth(aisha_token), timeout=30).json()["user"]
+        prof = requests.get(f"{API}/users/{me['id']}", headers=_auth(aisha_token), timeout=30).json()
+        assert any(p["id"] == video_post_id and p["media_type"] == "video" for p in prof["posts"]), \
+            "video post not present in profile grid with media_type=video"
+
+
+# --------------------- Smart Feed ordering ---------------------
+class TestSmartFeed:
+    def test_followed_users_boosted_first(self, demo_token):
+        # demo follows aisha/chidi/maya per seed. Verify their posts appear before non-followed ones.
+        r = requests.get(f"{API}/posts?skip=0&limit=10", headers=_auth(demo_token), timeout=30)
+        assert r.status_code == 200
+        posts = r.json()["posts"]
+        assert len(posts) > 0
+        followed_usernames = {"aisha", "chidi", "maya"}
+
+        # Find first non-followed author index and ensure no followed author appears AFTER it.
+        first_non_followed_idx = None
+        for i, p in enumerate(posts):
+            uname = (p.get("author") or {}).get("username")
+            if uname and uname not in followed_usernames and uname != "demo":
+                first_non_followed_idx = i
+                break
+        if first_non_followed_idx is not None:
+            for p in posts[first_non_followed_idx:]:
+                uname = (p.get("author") or {}).get("username")
+                # It's OK for demo's own posts to appear anywhere; specifically test followed authors.
+                assert uname not in followed_usernames, \
+                    f"followed author {uname} appears after non-followed one — smart feed ordering broken"
+
+    def test_pagination_no_duplicates(self, demo_token):
+        r1 = requests.get(f"{API}/posts?skip=0&limit=5", headers=_auth(demo_token), timeout=30).json()["posts"]
+        r2 = requests.get(f"{API}/posts?skip=5&limit=5", headers=_auth(demo_token), timeout=30).json()["posts"]
+        ids1 = {p["id"] for p in r1}
+        ids2 = {p["id"] for p in r2}
+        assert ids1.isdisjoint(ids2), f"duplicate ids across pages: {ids1 & ids2}"
+
+
+# --------------------- Message reactions + Chat media ---------------------
+class TestChatReactionsAndMedia:
+    def test_react_toggle_and_shape(self, demo_token, aisha_token):
+        me_a = requests.get(f"{API}/auth/me", headers=_auth(aisha_token), timeout=30).json()["user"]
+        other_id = me_a["id"]
+
+        # Send text message from demo
+        s = requests.post(
+            f"{API}/conversations/{other_id}/messages",
+            headers=_auth(demo_token),
+            json={"text": "TEST_react_target"},
+            timeout=30,
+        )
+        assert s.status_code == 200, s.text
+        sent = s.json()
+        # Sent message should already include reactions fields
+        assert "reactions" in sent and "my_reaction" in sent
+        msg_id = sent["id"]
+
+        # React with heart
+        r1 = requests.post(
+            f"{API}/messages/{msg_id}/react",
+            headers=_auth(demo_token),
+            json={"emoji": "\u2764\ufe0f"},
+            timeout=30,
+        )
+        assert r1.status_code == 200, r1.text
+        j1 = r1.json()
+        assert j1["my_reaction"] == "\u2764\ufe0f"
+        assert j1["reactions"].get("\u2764\ufe0f", 0) == 1
+
+        # Toggle same emoji off
+        r2 = requests.post(
+            f"{API}/messages/{msg_id}/react",
+            headers=_auth(demo_token),
+            json={"emoji": "\u2764\ufe0f"},
+            timeout=30,
+        )
+        assert r2.status_code == 200
+        j2 = r2.json()
+        assert j2.get("my_reaction") in (None, "")
+        assert j2["reactions"].get("\u2764\ufe0f", 0) == 0
+
+        # GET conversation returns reactions/my_reaction on each message
+        g = requests.get(f"{API}/conversations/{other_id}/messages", headers=_auth(demo_token), timeout=30)
+        assert g.status_code == 200
+        for m in g.json()["messages"]:
+            assert "reactions" in m and "my_reaction" in m
+
+    def test_chat_media_image_and_voice(self, demo_token, aisha_token):
+        me_a = requests.get(f"{API}/auth/me", headers=_auth(aisha_token), timeout=30).json()["user"]
+        other_id = me_a["id"]
+        # Upload image and use as media
+        up = requests.post(
+            f"{API}/upload", headers=_auth(demo_token),
+            files={"file": ("m.jpg", _tiny_jpeg_bytes(), "image/jpeg")}, timeout=30,
+        ).json()["path"]
+        s_img = requests.post(
+            f"{API}/conversations/{other_id}/messages", headers=_auth(demo_token),
+            json={"media_path": up, "media_type": "image"}, timeout=30,
+        )
+        assert s_img.status_code == 200, s_img.text
+        j = s_img.json()
+        assert j["media_type"] == "image"
+        assert "reactions" in j and "my_reaction" in j
+
+        # Audio (voice note) — reuse mp4 bytes but declare audio media_type
+        up_a = requests.post(
+            f"{API}/upload", headers=_auth(demo_token),
+            files={"file": ("v.mp4", _tiny_mp4_bytes(), "audio/mp4")}, timeout=30,
+        ).json()["path"]
+        s_aud = requests.post(
+            f"{API}/conversations/{other_id}/messages", headers=_auth(demo_token),
+            json={"media_path": up_a, "media_type": "audio"}, timeout=30,
+        )
+        assert s_aud.status_code == 200
+        assert s_aud.json()["media_type"] == "audio"
+
+        # List messages and verify both media entries present
+        g = requests.get(f"{API}/conversations/{other_id}/messages", headers=_auth(demo_token), timeout=30).json()
+        media_types = {m.get("media_type") for m in g["messages"] if m.get("media_type")}
+        assert "image" in media_types and "audio" in media_types
+
+    def test_empty_message_rejected(self, demo_token, aisha_token):
+        me_a = requests.get(f"{API}/auth/me", headers=_auth(aisha_token), timeout=30).json()["user"]
+        r = requests.post(
+            f"{API}/conversations/{me_a['id']}/messages",
+            headers=_auth(demo_token), json={"text": "", "media_path": None}, timeout=30,
+        )
+        assert r.status_code == 400

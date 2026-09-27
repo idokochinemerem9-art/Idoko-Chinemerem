@@ -2,8 +2,8 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { BlurView } from "expo-blur";
 import { useRouter } from "expo-router";
 import { ChatCircleDots, MagnifyingGlass, Plus, Storefront } from "phosphor-react-native";
-import { useMemo, useState } from "react";
-import { ActivityIndicator, FlatList, Platform, Pressable, RefreshControl, Text, View } from "react-native";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, FlatList, Platform, Pressable, RefreshControl, Text, View, type ViewToken } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { apiFetch } from "@/src/api";
@@ -34,6 +34,17 @@ export default function Feed() {
   }, [query.data, chip]);
 
   const tabChrome = insets.bottom + 80;
+
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: ViewToken[] }) => {
+    const first = viewableItems.find((v) => v.isViewable);
+    if (first?.item) setActiveId((first.item as Post).id);
+  });
+  const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 65 });
+  const renderItem = useCallback(
+    ({ item }: { item: Post }) => <PostCard post={item} active={item.id === activeId} />,
+    [activeId],
+  );
 
   return (
     <View style={styles.root}>
@@ -68,7 +79,10 @@ export default function Feed() {
       <FlatList
         data={posts}
         keyExtractor={(item) => item.id}
-        renderItem={({ item }) => <PostCard post={item} />}
+        renderItem={renderItem}
+        extraData={activeId}
+        onViewableItemsChanged={onViewableItemsChanged.current}
+        viewabilityConfig={viewabilityConfig.current}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingTop: insets.top + 116, paddingBottom: tabChrome }}
         onEndReachedThreshold={0.5}

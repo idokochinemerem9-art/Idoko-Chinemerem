@@ -1,9 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
+import { useVideoPlayer, VideoView } from "expo-video";
 import { useRouter } from "expo-router";
-import { ImageSquare, X } from "phosphor-react-native";
-import { useState } from "react";
+import { ImageSquare, VideoCamera, X } from "phosphor-react-native";
+import { useEffect, useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -24,25 +25,42 @@ export default function CreatePost() {
   const { refreshUser } = useAuth();
 
   const [uri, setUri] = useState<string | null>(null);
+  const [kind, setKind] = useState<"image" | "video">("image");
   const [caption, setCaption] = useState("");
   const [loading, setLoading] = useState(false);
 
+  const previewPlayer = useVideoPlayer(kind === "video" && uri ? uri : "", (p) => {
+    p.loop = true;
+    p.muted = true;
+  });
+  useEffect(() => {
+    if (kind === "video" && uri) {
+      try { previewPlayer.play(); } catch { /* released */ }
+    }
+  }, [uri, kind, previewPlayer]);
+
   const pick = async () => {
-    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.75, allowsEditing: true, aspect: [4, 5] });
-    if (!res.canceled && res.assets[0]) setUri(res.assets[0].uri);
+    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images", "videos"], quality: 0.75, videoMaxDuration: 60 });
+    if (!res.canceled && res.assets[0]) {
+      const a = res.assets[0];
+      setUri(a.uri);
+      setKind(a.type === "video" ? "video" : "image");
+    }
   };
 
   const submit = async () => {
     if (!uri) {
-      toast.show("Pick a photo to post", "error");
+      toast.show("Pick a photo or video to post", "error");
       return;
     }
     setLoading(true);
     try {
-      const path = await uploadFile(uri, "post.jpg", "image/jpeg");
-      const res = await apiFetch<{ reward: number }>("/posts", { method: "POST", body: JSON.stringify({ media_path: path, media_type: "image", caption }) });
+      const isVideo = kind === "video";
+      const path = await uploadFile(uri, isVideo ? "post.mp4" : "post.jpg", isVideo ? "video/mp4" : "image/jpeg");
+      const res = await apiFetch<{ reward: number }>("/posts", { method: "POST", body: JSON.stringify({ media_path: path, media_type: kind, caption }) });
       queryClient.invalidateQueries({ queryKey: ["feed"] });
       queryClient.invalidateQueries({ queryKey: ["wallet"] });
+      queryClient.invalidateQueries({ queryKey: ["profile"] });
       refreshUser();
       toast.show(res.reward > 0 ? "Posted! Reward added to your wallet 🎉" : "Posted!", "success");
       router.back();
@@ -64,13 +82,21 @@ export default function CreatePost() {
       <KeyboardAwareScrollView contentContainerStyle={{ padding: spacing.lg, paddingBottom: insets.bottom + spacing.xl }} bottomOffset={20} showsVerticalScrollIndicator={false}>
         <Pressable onPress={pick} style={styles.picker} testID="post-image-picker">
           {uri ? (
-            <Image source={{ uri }} style={styles.pickerImg} contentFit="cover" />
+            kind === "video" ? (
+              <VideoView player={previewPlayer} style={styles.pickerImg} contentFit="cover" nativeControls={false} />
+            ) : (
+              <Image source={{ uri }} style={styles.pickerImg} contentFit="cover" />
+            )
           ) : (
             <View style={styles.pickerEmpty}>
-              <ImageSquare size={48} color={colors.muted} />
-              <Text style={styles.pickerText}>Tap to choose a photo</Text>
+              <View style={styles.pickerIcons}>
+                <ImageSquare size={40} color={colors.muted} />
+                <VideoCamera size={40} color={colors.muted} />
+              </View>
+              <Text style={styles.pickerText}>Tap to choose a photo or video</Text>
             </View>
           )}
+          {uri && kind === "video" ? <View style={styles.videoTag}><Text style={styles.videoTagText}>VIDEO</Text></View> : null}
         </Pressable>
 
         <Text style={styles.label}>Caption</Text>
@@ -83,7 +109,7 @@ export default function CreatePost() {
           multiline
           style={styles.input}
         />
-        <Text style={styles.hint}>Free users can post once per day and earn a reward for eligible posts.</Text>
+        <Text style={styles.hint}>Free users can post once per day and earn a reward for eligible posts. Videos up to 60s.</Text>
 
         <PrimaryButton testID="submit-post-button" label="Share Post" onPress={submit} loading={loading} style={{ marginTop: spacing.lg }} />
       </KeyboardAwareScrollView>
@@ -97,8 +123,11 @@ const useStyles = makeStyles((colors) => ({
   title: { color: colors.onSurface, fontSize: 17, fontWeight: "700" },
   picker: { aspectRatio: 4 / 5, borderRadius: radius.lg, overflow: "hidden", backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.border },
   pickerImg: { width: "100%", height: "100%" },
-  pickerEmpty: { flex: 1, alignItems: "center", justifyContent: "center", gap: spacing.sm },
+  pickerEmpty: { flex: 1, alignItems: "center", justifyContent: "center", gap: spacing.md },
+  pickerIcons: { flexDirection: "row", gap: spacing.lg },
   pickerText: { color: colors.muted, fontSize: 14 },
+  videoTag: { position: "absolute", top: spacing.md, left: spacing.md, backgroundColor: "rgba(9,9,11,0.7)", paddingHorizontal: spacing.sm, paddingVertical: 3, borderRadius: radius.sm },
+  videoTagText: { color: colors.onSurface, fontSize: 10, fontWeight: "800", letterSpacing: 1 },
   label: { color: colors.onSurfaceTertiary, fontSize: 13, fontWeight: "600", marginTop: spacing.lg, marginBottom: spacing.sm },
   input: { backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, padding: spacing.lg, color: colors.onSurface, fontSize: 16, minHeight: 90, textAlignVertical: "top" },
   hint: { color: colors.muted, fontSize: 12, marginTop: spacing.sm },

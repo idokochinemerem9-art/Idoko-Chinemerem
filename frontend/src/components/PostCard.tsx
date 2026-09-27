@@ -9,6 +9,7 @@ import { Platform, Pressable, Share, Text, View } from "react-native";
 
 import { apiFetch, mediaUrl } from "@/src/api";
 import { Avatar } from "@/src/components/Avatar";
+import { FeedVideo } from "@/src/components/FeedVideo";
 import { useToast } from "@/src/components/Toast";
 import { compact, timeAgo } from "@/src/format";
 import { makeStyles, radius, spacing, useTheme } from "@/src/theme";
@@ -26,7 +27,7 @@ export type Post = {
   author: { id: string; username: string; name: string; avatar_path: string | null; is_premium: boolean } | null;
 };
 
-export function PostCard({ post }: { post: Post }) {
+export function PostCard({ post, active = false }: { post: Post; active?: boolean }) {
   const styles = useStyles();
   const { colors } = useTheme();
   const router = useRouter();
@@ -88,14 +89,20 @@ export function PostCard({ post }: { post: Post }) {
         {post.is_ad ? <View style={styles.adBadge}><Text style={styles.adText}>Ad</Text></View> : <DotsThree size={22} color={colors.muted} />}
       </View>
 
-      <Pressable onPress={onLike} style={styles.mediaWrap}>
-        {uri ? (
-          <Image source={{ uri }} style={styles.media} contentFit="cover" transition={200} />
+      <View style={styles.mediaWrap}>
+        {post.media_type === "video" ? (
+          <FeedVideo uri={uri} active={active} style={styles.media} />
         ) : (
-          <View style={[styles.media, styles.mediaFallback]} />
+          <Pressable onPress={onLike}>
+            {uri ? (
+              <Image source={{ uri }} style={styles.media} contentFit="cover" transition={200} />
+            ) : (
+              <View style={[styles.media, styles.mediaFallback]} />
+            )}
+          </Pressable>
         )}
-        <LinearGradient colors={["transparent", "rgba(9,9,11,0.35)"]} style={styles.scrim} />
-      </Pressable>
+        <LinearGradient colors={["transparent", "rgba(9,9,11,0.35)"]} style={styles.scrim} pointerEvents="none" />
+      </View>
 
       <View style={styles.actions}>
         <Pressable testID={`like-button-${post.id}`} onPress={onLike} style={styles.actionBtn} hitSlop={8}>

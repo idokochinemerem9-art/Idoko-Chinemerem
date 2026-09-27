@@ -3,7 +3,7 @@ import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
-import { ChatCircle, Crown, Heart, PencilSimple, SealCheck, SignOut, Trophy } from "phosphor-react-native";
+import { ChatCircle, Crown, Heart, PencilSimple, Play, SealCheck, SignOut, Trophy } from "phosphor-react-native";
 import { ActivityIndicator, FlatList, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -164,6 +164,9 @@ export function ProfileView({ userId }: { userId: string }) {
         renderItem={({ item }) => (
           <Pressable style={styles.gridItem} onPress={() => router.push(`/post/${item.id}`)} testID={`grid-post-${item.id}`}>
             <Image source={{ uri: mediaUrl(item.media_path) }} style={styles.gridImg} contentFit="cover" transition={150} />
+            {item.media_type === "video" ? (
+              <View style={styles.playBadge}><Play size={14} weight="fill" color={colors.onSurface} /></View>
+            ) : null}
           </Pressable>
         )}
         ListEmptyComponent={<Text style={styles.emptyGrid}>No posts yet.</Text>}
@@ -205,5 +208,6 @@ const useStyles = makeStyles((colors) => ({
   gridTitle: { color: colors.onSurface, fontSize: 16, fontWeight: "700", alignSelf: "flex-start", marginTop: spacing.xl, marginBottom: spacing.sm },
   gridItem: { flex: 1, aspectRatio: 1 },
   gridImg: { width: "100%", height: "100%", backgroundColor: colors.surfaceSecondary },
+  playBadge: { position: "absolute", top: 6, right: 6, width: 24, height: 24, borderRadius: 12, backgroundColor: "rgba(9,9,11,0.55)", alignItems: "center", justifyContent: "center" },
   emptyGrid: { color: colors.muted, fontSize: 14, textAlign: "center", marginTop: spacing.xl, width: "100%" },
 }));

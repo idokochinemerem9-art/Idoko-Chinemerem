@@ -1,19 +1,20 @@
 import { Redirect } from "expo-router";
-import { ActivityIndicator, View } from "react-native";
+import { useEffect, useState } from "react";
 
 import { useAuth } from "@/src/auth";
-import { useTheme } from "@/src/theme";
+import { HelloSplash } from "@/src/components/HelloSplash";
 
 export default function Index() {
   const { user, loading } = useAuth();
-  const { colors } = useTheme();
+  const [minElapsed, setMinElapsed] = useState(false);
 
-  if (loading) {
-    return (
-      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.surface }}>
-        <ActivityIndicator color={colors.brand} size="large" />
-      </View>
-    );
+  useEffect(() => {
+    const t = setTimeout(() => setMinElapsed(true), 1600);
+    return () => clearTimeout(t);
+  }, []);
+
+  if (loading || !minElapsed) {
+    return <HelloSplash />;
   }
 
   return <Redirect href={user ? "/(tabs)" : "/(auth)/login"} />;

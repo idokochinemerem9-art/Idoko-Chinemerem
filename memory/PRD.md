@@ -32,27 +32,29 @@ Design: modern glassy dark UI, floating tabs, premium feel.
 ## Implemented (2026-06)
 - [x] Auth: register/login/me/patch (country→currency, avatar upload)
 - [x] Feed: infinite scroll, chips (For You/Trending/Fresh), like/comment/share, pull-to-refresh
-- [x] Create post (image upload) with daily-limit + reward
+- [x] Smart feed: MongoDB aggregation boosts followed users + liked-authors (deterministic pagination)
+- [x] Video posts: create-post supports photo OR video (≤60s); feed autoplay (muted, viewport-aware) via expo-video; profile grid play badge; video in post detail
+- [x] Create post (image/video upload) with daily-limit + reward
 - [x] Post detail + comments (keyboard-aware)
 - [x] Profiles (self + others), follow/unfollow, posts grid, monetization progress to 10k
 - [x] Wallet: balance hero, transactions, withdraw flow (min/max)
 - [x] Premium: paywall with UPI/OPay details, subscribe, 10-hour window + live countdown
 - [x] AI Camera Roast (GPT-5.4 vision, selfie → playful roast, share)
 - [x] Search (users + posts) + search history
-- [x] Private messaging (conversations + 1-on-1 chat, polling)
+- [x] Rich private messaging: text, photo/video attachments, voice notes (expo-audio), emoji reactions (POST /api/messages/{id}/react)
 - [x] Find Partner (premium-gated swipe interested/skip, mutual match)
 - [x] Marketplace/Ads (list + post ad)
-- [x] Seeded demo content (3 premium creators + demo user)
-- [x] Backend tested 25/25 pytest; frontend flows verified
+- [x] Branded bubbly-H red app icon + splash + animated Hello boot screen
+- [x] Seeded demo content (3 premium creators + demo user + 1 video)
+- [x] Backend tested 33/33 pytest; frontend flows verified
 
 ## Backlog / next (P1/P2)
-- P1: Video posts + autoplay in feed (expo-video); voice/photo/video/reactions in chat
-- P1: Real payment gateway (Razorpay/Stripe) to auto-verify premium & ad payments
-- P1: Recommendation/learning for feed & partner suggestions
+- P1: Auto Payments — real gateway (Razorpay/Stripe/PayPal) to auto-verify premium & ad payments (NEEDS user's gateway choice + API keys)
+- P1: Recommendation/learning depth for feed & partner suggestions
 - P2: Advertising packages (duration/placement/reach/impressions); ad analytics
 - P2: Creator monetization payout flow after 10k followers
 - P2: Push notifications (requires deploy + native build + google-services.json)
-- Cleanup: RN-web deprecation warnings (props.pointerEvents, shadow* props)
+- Cleanup: RN-web deprecation warnings (props.pointerEvents, shadow* props); split server.py into routers
 
 ## Test credentials
 demo@hello.app / secret123 (India). aisha@/chidi@/maya@hello.app / secret123 (premium creators).

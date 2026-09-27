@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { apiFetch, mediaUrl } from "@/src/api";
 import { Avatar } from "@/src/components/Avatar";
+import { FeedVideo } from "@/src/components/FeedVideo";
 import { useToast } from "@/src/components/Toast";
 import { compact, timeAgo } from "@/src/format";
 import { makeStyles, radius, spacing, useTheme } from "@/src/theme";
@@ -55,7 +56,11 @@ export default function PostDetail() {
           <Text style={styles.handle}>@{post.author?.username} · {timeAgo(post.created_at)}</Text>
         </View>
       </View>
-      <Image source={{ uri: mediaUrl(post.media_path) }} style={styles.media} contentFit="cover" transition={200} />
+      {post.media_type === "video" ? (
+        <FeedVideo uri={mediaUrl(post.media_path)} active style={styles.media} />
+      ) : (
+        <Image source={{ uri: mediaUrl(post.media_path) }} style={styles.media} contentFit="cover" transition={200} />
+      )}
       <View style={styles.metaRow}>
         <Heart size={20} weight={post.liked_by_me ? "fill" : "regular"} color={post.liked_by_me ? colors.brand : colors.onSurface} />
         <Text style={styles.metaText}>{compact(post.likes_count)} likes</Text>
