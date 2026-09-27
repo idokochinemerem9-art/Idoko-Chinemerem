@@ -46,11 +46,10 @@ export function PostCard({ post, active = false }: { post: Post; active?: boolea
   const uri = mediaUrl(post.media_path);
 
   const onLike = async () => {
-    if (busy) return;
+    if (busy || liked) return; // likes are permanent — no unliking
     setBusy(true);
-    const next = !liked;
-    setLiked(next);
-    setLikes((n) => n + (next ? 1 : -1));
+    setLiked(true);
+    setLikes((n) => n + 1);
     if (Platform.OS !== "web") Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     try {
       const res = await apiFetch<{ liked: boolean; likes_count: number; reward: number }>(`/posts/${post.id}/like`, { method: "POST" });
@@ -59,8 +58,8 @@ export function PostCard({ post, active = false }: { post: Post; active?: boolea
       if (res.reward > 0) toast.show(`+ reward earned for your like!`, "success");
       queryClient.invalidateQueries({ queryKey: ["wallet"] });
     } catch (e: any) {
-      setLiked(!next);
-      setLikes((n) => n + (next ? -1 : 1));
+      setLiked(false);
+      setLikes((n) => Math.max(0, n - 1));
       toast.show(e?.message ?? "Could not like", "error");
     } finally {
       setBusy(false);

@@ -269,6 +269,7 @@ def public_user(u: dict) -> dict:
         "website": u.get("website", ""),
         "is_private": u.get("is_private", False),
         "language": u.get("language", "en"),
+        "is_admin": u.get("is_admin", False),
         "country": u.get("country"),
         "currency": u.get("currency"),
         "followers_count": u.get("followers_count", 0),
@@ -551,9 +552,8 @@ async def toggle_like(post_id: str, user: dict = Depends(get_current_user)):
         raise HTTPException(404, "Post not found")
     existing = await db.likes.find_one({"post_id": post_id, "user_id": user["_id"]})
     if existing:
-        await db.likes.delete_one({"_id": existing["_id"]})
-        await db.posts.update_one({"_id": post_id}, {"$inc": {"likes_count": -1}})
-        return {"liked": False, "likes_count": max(0, p.get("likes_count", 0) - 1), "reward": 0}
+        # Likes are permanent — unliking is disabled to prevent reward farming.
+        return {"liked": True, "likes_count": p.get("likes_count", 0), "reward": 0}
     await check_limit(user, "like")
     await db.likes.insert_one({"_id": uuid.uuid4().hex, "post_id": post_id, "user_id": user["_id"], "created_at": now_utc().isoformat()})
     await db.posts.update_one({"_id": post_id}, {"$inc": {"likes_count": 1}})
@@ -753,10 +753,12 @@ async def withdraw(data: WithdrawIn, user: dict = Depends(get_current_user)):
 async def premium_status(user: dict = Depends(get_current_user)):
     currency = user.get("currency", "INR")
     win = premium_window_state(user)
+    pending = await db.payments.find_one({"user_id": user["_id"], "type": "premium", "status": "pending"})
     return {
         "is_premium": is_premium_active(user),
         "premium_until": user.get("premium_until"),
         "window": win,
+        "pending": bool(pending),
         "window_hours": PREMIUM_WINDOW_HOURS,
         "price": PREMIUM_PRICE[currency],
         "currency": currency,
@@ -769,15 +771,64 @@ async def premium_status(user: dict = Depends(get_current_user)):
 @api.post("/premium/subscribe")
 async def subscribe(data: SubscribeIn, user: dict = Depends(get_current_user)):
     currency = user.get("currency", "INR")
-    until = (now_utc() + timedelta(days=30)).isoformat()
-    await db.users.update_one({"_id": user["_id"]}, {"$set": {"premium_until": until}})
+    # Premium does NOT activate here. We record a PENDING request that the app
+    # owner/admin must confirm after verifying the payment. Activation happens
+    # only through backend confirmation (admin) or a verified Razorpay payment.
+    existing = await db.payments.find_one({"user_id": user["_id"], "type": "premium", "status": "pending"})
+    if existing:
+        return {"ok": True, "status": "pending", "message": "Your request is already pending confirmation."}
     await db.payments.insert_one({
         "_id": uuid.uuid4().hex, "user_id": user["_id"], "type": "premium", "amount": PREMIUM_PRICE[currency],
-        "currency": currency, "method": data.method, "reference": data.reference, "status": "verified",
+        "currency": currency, "method": data.method, "reference": data.reference, "status": "pending",
         "created_at": now_utc().isoformat(),
     })
-    fresh = await db.users.find_one({"_id": user["_id"]})
-    return {"ok": True, "premium_until": until, "user": public_user(fresh)}
+    return {"ok": True, "status": "pending", "message": "Payment submitted. Premium activates once we confirm it."}
+
+
+async def require_admin(user: dict = Depends(get_current_user)) -> dict:
+    if not user.get("is_admin"):
+        raise HTTPException(403, "Admin access required")
+    return user
+
+
+@api.get("/admin/premium/requests")
+async def admin_premium_requests(admin: dict = Depends(require_admin)):
+    pend = await db.payments.find({"type": "premium", "status": "pending"}).sort("created_at", -1).to_list(length=500)
+    out = []
+    for p in pend:
+        u = await db.users.find_one({"_id": p["user_id"]})
+        out.append({
+            "id": p["_id"],
+            "user": public_user(u) if u else None,
+            "amount": p["amount"],
+            "currency": p["currency"],
+            "symbol": CURRENCY_SYMBOL.get(p["currency"], ""),
+            "method": p.get("method"),
+            "reference": p.get("reference"),
+            "created_at": p["created_at"],
+        })
+    return {"requests": out}
+
+
+@api.post("/admin/premium/{payment_id}/confirm")
+async def admin_premium_confirm(payment_id: str, admin: dict = Depends(require_admin)):
+    rec = await db.payments.find_one({"_id": payment_id, "type": "premium"})
+    if not rec:
+        raise HTTPException(404, "Request not found")
+    if rec["status"] == "active":
+        return {"ok": True, "status": "active"}
+    until = await _activate_premium(rec["user_id"])
+    await db.payments.update_one({"_id": payment_id}, {"$set": {"status": "active", "activated_at": now_utc().isoformat(), "confirmed_by": admin["_id"]}})
+    return {"ok": True, "status": "active", "premium_until": until}
+
+
+@api.post("/admin/premium/{payment_id}/reject")
+async def admin_premium_reject(payment_id: str, admin: dict = Depends(require_admin)):
+    rec = await db.payments.find_one({"_id": payment_id, "type": "premium"})
+    if not rec:
+        raise HTTPException(404, "Request not found")
+    await db.payments.update_one({"_id": payment_id}, {"$set": {"status": "rejected", "rejected_at": now_utc().isoformat()}})
+    return {"ok": True, "status": "rejected"}
 
 
 @api.post("/premium/start-window")

@@ -86,7 +86,6 @@ export function AssistantSheet() {
   };
 
   const startRec = async () => {
-    if (Platform.OS === "web") { toast.show("Voice input works best on the mobile app", "info"); return; }
     const perm = await requestRecordingPermissionsAsync();
     if (!perm.granted) {
       if (!perm.canAskAgain) { toast.show("Enable microphone in Settings", "error"); Linking.openSettings(); }

@@ -37,7 +37,10 @@ Design: modern glassy dark UI, floating tabs, premium feel.
 - [x] Video editor: filters (tint presets), text overlay on media, native trim (allowsEditing) — filter+overlay render in feed via PostCard
 - [x] Profile editing (name/photo/bio/location/website via PATCH /auth/me); Followers/Following page (/connections); Settings page (private account, app language, AI assistant controls)
 - [x] Media re-seed after fork: fork rotated object-storage key so all pre-fork media 404'd — fix_media.py re-uploaded every post/story/avatar
-- [x] AI voice assistant "Hey": conversational app-aware chat (gpt-5.4) + navigation routing, OpenAI TTS reply (male=onyx/female=nova, toggle on/off), Whisper STT voice input; global FAB + sheet
+- [x] AI voice assistant "Hey": conversational app-aware chat (gpt-5.4) + navigation routing, OpenAI TTS reply (male=onyx/female=nova, toggle on/off), Whisper STT voice input (works on web + device); global FAB + sheet
+- [x] Premium is backend-confirmed: /premium/subscribe creates a PENDING request; owner/admin confirms via /admin (Settings → Premium Requests) or verified Razorpay. Admin account admin@hello.app.
+- [x] Permanent likes: unliking disabled to stop reward farming; like rewards once only
+- [x] Voice input enabled on web too (removed Expo-Go-only block) for both AI assistant and chat voice notes; video upload verified (mp4 round-trip)
 - [x] Story Highlights (24h): stories bar on feed + full-screen auto-advancing viewer + add-story
 - [x] Post detail + comments (keyboard-aware)
 - [x] Comment rewards gated: 7+ words AND AI sense-check (GPT-5.4), fail-closed on AI error

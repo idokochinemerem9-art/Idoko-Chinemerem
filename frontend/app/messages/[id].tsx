@@ -133,10 +133,6 @@ export default function Chat() {
   };
 
   const startRecording = async () => {
-    if (Platform.OS === "web") {
-      toast.show("Voice notes work on the mobile app", "info");
-      return;
-    }
     const perm = await AudioModule.requestRecordingPermissionsAsync();
     if (!perm.granted) {
       if (!perm.canAskAgain) {

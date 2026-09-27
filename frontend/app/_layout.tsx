@@ -41,6 +41,7 @@ export default function RootLayout() {
                         <Stack.Screen name="settings" />
                         <Stack.Screen name="edit-profile" options={{ presentation: "modal" }} />
                         <Stack.Screen name="connections/[userId]" />
+                        <Stack.Screen name="admin" />
                       </Stack>
                       <AssistantSheet />
                     </View>

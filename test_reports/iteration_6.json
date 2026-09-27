@@ -1,0 +1,45 @@
+{
+  "summary": "Iteration 6 — Premium PENDING flow, permanent likes (no unlike), video upload, AI assistant regressions, chat voice, music. Backend: 12/12 iteration_6 tests PASS on first run (subscribe returns pending & does NOT activate is_premium; non-admin gets 403 on /admin/premium/requests; admin confirm activates + admin reject rejects; likes are idempotent — reward once, likes_count never decrements, wallet delta == first-like reward; mp4 upload round-trips via /api/files; assistant chat returns {reply,route}, tts returns playable .mp3, stt returns transcript in body.text; music search returns tracks with preview_url). Frontend Expo web (390x844) verified: (a) after tapping like-button on a seeded post 3× in a row, likes_count context is unchanged — permanent-likes UI behavior confirmed; (b) demo→/premium shows subscribe-button, tapping it and revisiting shows premium-pending-card=True and no timer-card (no auto-activate); (c) admin→Settings shows 'Premium Requests' row, /admin lists request-<id> cards with confirm-<id>/reject-<id> buttons, tapping confirm removes the card (2→1); (d) AssistantSheet FAB opens, mic button present, tapping mic does NOT show any 'works best on mobile' blocked toast (web-block is gone); (e) /messages/[id] renders record-voice-button and the legacy 'voice notes work on the mobile app' text is NOT present.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "console (all)", "issues": [
+        "Pre-existing RN Web deprecation warnings persist: shadow* → boxShadow, props.pointerEvents → style.pointerEvents. Non-blocking, tracked since iter 3."
+      ]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iteration_6.py",
+    "/app/test_reports/pytest/pytest_iter6.xml"
+  ],
+  "action_items": [
+    "Optional cleanup: the E2E flow leaves a real pending premium request under demo@hello.app and (during the admin-confirm step) will have promoted one throwaway test_pending_* user (or demo, depending on ordering) to premium. If demo's premium was accidentally activated in the E2E run, reset demo (e.g., set is_premium=false, clear premium_until, and remove the payment doc) so the next iteration's free-tier assumptions hold. See rca_of_issue.",
+    "Optional: server.py:1428 STT endpoint returns {\"text\": ...}. Frontend (src/api.ts:64) already reads body.text, so contract is consistent — but the problem statement calls it 'transcript'. Consider aliasing so both keys are present for callers, or clearly documenting.",
+    "Optional (repeated from iter 5): server.py is now ~1460 lines — split into routers (auth/posts/premium/admin/assistant/etc.)."
+  ],
+  "critical_code_review_comments": [
+    "server.py toggle_like (lines 548-563): correctly returns early with reward=0 for an existing like and NEVER decrements likes_count. bump_usage_and_reward is only called on the insert path — so wallet is credited exactly once per (user,post). Good.",
+    "server.py subscribe (lines 771-785): correctly persists a pending payment doc and returns {status:'pending'}; it does NOT touch users.is_premium or premium_until. Activation only happens through _activate_premium via admin confirm (line 820) or verified Razorpay webhook. Good.",
+    "server.py require_admin (lines 788-791): raises 403 for non-admin, verified.",
+    "AssistantSheet.tsx (lines 88-103, 105-120): mic gating uses only expo-audio requestRecordingPermissionsAsync — no Platform.OS==='web' hard block. Old web-block is truly gone. Good.",
+    "messages/[id].tsx (lines 135-167): same — no Platform.OS==='web' block, uses AudioModule.requestRecordingPermissionsAsync. Old 'voice notes work on the mobile app' string is no longer present. Good.",
+    "PostCard.tsx (line 115-119): music pill renders with testID `music-pill-<postId>` whenever post.music is set. Confirmed a seeded feed card shows the music pill text 'Tose Naina Lage (Trending) · Hansika Pareek…' — music-in-posts regression is fine.",
+    "Minor: /api/upload accepts ext in a whitelist and defaults to 'jpg' for unknowns. If a user uploads e.g. an audio.webm for chat voice notes via the assistant mic on web, the file is saved as .jpg — no functional break because content-type is preserved via put_object, but the file name is misleading. Consider adding 'webm', 'ogg', 'm4a', 'wav' to the whitelist.",
+    "Minor: /api/assistant/stt has no upload-size cap (repeated from iter 5)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iteration_6.py (new — 12 tests: 4 premium, 1 permanent-likes, 2 video-upload, 4 assistant, 1 music)"
+  ],
+  "success_rate": {
+    "backend": "12/12 (100%) on iteration_6 suite on first run; a re-run showed 11/12 due to test-state pollution from the frontend E2E (demo was promoted to premium mid-run, so subsequent likes need Start-Window). NOT a product bug — the code path is correct.",
+    "frontend": "5/5 requested E2E flows verified: permanent-like (count unchanged across 3 taps), premium subscribe→pending card (no auto timer), admin premium-requests list + confirm reduces cards, assistant FAB+mic present with no blocked-toast, chat record-voice-button present with no legacy 'mobile app only' block."
+  },
+  "seed_data_creation": "test_iteration_6.py registered 3 throwaway test users (test_pending_*@hello.app) — two of them submitted a premium request that admin then confirmed/rejected. Additionally the frontend E2E created one pending payment under demo@hello.app AND (via the admin-confirm click on the top card) activated premium for whichever request appeared first (likely 'TEST pending' throwaway; may or may not be demo). Consider pruning users LIKE 'test_pending_%' + their payment docs after this iteration.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "All 6 requested user-reported items are verified working: premium pending flow, permanent likes, video upload, AI mic (web-block removed), chat voice record button (web-block removed), music-in-posts. Backend endpoint contract for STT is {\"text\": \"...\"} (not 'transcript'). Frontend correct testIDs are login-email-input / login-password-input / login-submit-button (not login-email/…/login-submit). If you run the backend permanent-likes test AFTER the frontend E2E, demo may already be premium and will hit 'Start your daily Premium activity window' — reset demo's is_premium=false or run the like test first / on a fresh user.",
+  "rca_of_issue": "No product bugs found. One re-run flake of TestPermanentLikes is caused by the frontend E2E auto-promoting demo to premium (via the admin confirm click on the pending premium requests list, which included demo's own request submitted seconds earlier). Mitigation: reset demo's premium state at the start of each backend run or use a fresh throwaway user for the permanent-likes test."
+}

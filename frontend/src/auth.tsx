@@ -15,6 +15,7 @@ export type User = {
   website?: string;
   is_private?: boolean;
   language?: string;
+  is_admin?: boolean;
   country: "India" | "Nigeria";
   currency: "INR" | "NGN";
   followers_count: number;

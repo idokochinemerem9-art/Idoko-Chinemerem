@@ -20,6 +20,7 @@ import { makeStyles, radius, spacing, useTheme } from "@/src/theme";
 type PremiumStatus = {
   is_premium: boolean; premium_until: string | null; window_hours: number;
   window: { active: boolean; remaining_seconds: number; started_today: boolean };
+  pending?: boolean;
   price: number; currency: string; symbol: string;
   payment_details: Record<string, string>;
   limits: { free: any; premium: any };
@@ -72,7 +73,7 @@ export default function Premium() {
     try {
       const method = data?.currency === "NGN" ? "OPay" : "UPI";
       await apiFetch("/premium/subscribe", { method: "POST", body: JSON.stringify({ method, reference: "manual" }) });
-      toast.show("Premium activated for 30 days! 👑", "success");
+      toast.show("Payment submitted! We'll confirm and activate your Premium shortly. 👑", "success");
       refreshUser();
       queryClient.invalidateQueries({ queryKey: ["premium"] });
       refetch();
@@ -173,12 +174,18 @@ export default function Premium() {
                 <Text style={styles.payNote}>Send {currency(data?.price ?? 0, data?.currency ?? "INR", data?.symbol)}, then tap the button below.</Text>
               </GlassView>
 
-              {payCfg?.enabled ? (
+              {data?.pending ? (
+                <GlassView intensity={30} style={styles.pendingCard} testID="premium-pending-card">
+                  <Timer size={20} color={colors.brandSecondary} />
+                  <Text style={styles.pendingTitle}>Payment under review</Text>
+                  <Text style={styles.pendingText}>We've received your request. Premium activates as soon as we confirm your payment.</Text>
+                </GlassView>
+              ) : payCfg?.enabled ? (
                 <PrimaryButton testID="razorpay-pay-button" label={`Pay ${currency(data?.price ?? 0, data?.currency ?? "INR", data?.symbol)} with Razorpay`} onPress={razorpayPay} loading={busy} style={{ marginTop: spacing.lg }} />
               ) : (
                 <>
-                  <PrimaryButton testID="subscribe-button" label="I've Paid — Activate Premium" onPress={subscribe} loading={busy} style={{ marginTop: spacing.lg }} />
-                  <Text style={styles.disclaimer}>Manual mode. Add Razorpay keys for instant, backend-verified activation.</Text>
+                  <PrimaryButton testID="subscribe-button" label="I've Paid — Submit for Confirmation" onPress={subscribe} loading={busy} style={{ marginTop: spacing.lg }} />
+                  <Text style={styles.disclaimer}>Your payment is confirmed by our team before Premium activates. This keeps things secure.</Text>
                 </>
               )}
             </>
@@ -209,6 +216,9 @@ const useStyles = makeStyles((colors) => ({
   payVal: { color: colors.onSurface, fontSize: 16, fontWeight: "700", marginTop: 2 },
   payNote: { color: colors.muted, fontSize: 13, marginTop: spacing.md },
   disclaimer: { color: colors.muted, fontSize: 11, textAlign: "center", marginTop: spacing.md },
+  pendingCard: { marginTop: spacing.lg, borderRadius: radius.lg, padding: spacing.xl, borderWidth: 1, borderColor: colors.border, alignItems: "center", gap: spacing.sm },
+  pendingTitle: { color: colors.onSurface, fontSize: 18, fontWeight: "800" },
+  pendingText: { color: colors.muted, fontSize: 13, textAlign: "center" },
   timerCard: { marginTop: spacing.xl, borderRadius: radius.lg, padding: spacing.xl, borderWidth: 1, borderColor: colors.border, alignItems: "center" },
   timerHead: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
   timerLabel: { color: colors.muted, fontSize: 13, fontWeight: "600" },

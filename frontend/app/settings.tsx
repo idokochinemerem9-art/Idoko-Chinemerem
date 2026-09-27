@@ -8,6 +8,7 @@ import {
   Lock,
   Megaphone,
   PencilSimple,
+  ShieldCheck,
   SignOut,
   Sparkle,
   SpeakerHigh,
@@ -94,6 +95,12 @@ export default function Settings() {
           <Row icon={<Crown size={20} color={colors.warning} weight="fill" />} label={user?.is_premium ? "Premium Active" : "Go Premium"} onPress={() => router.push("/premium")} />
           <View style={styles.divider} />
           <Row icon={<Wallet size={20} color={colors.brandSecondary} />} label="Wallet & Earnings" onPress={() => router.push("/(tabs)/wallet")} />
+          {user?.is_admin ? (
+            <>
+              <View style={styles.divider} />
+              <Row icon={<ShieldCheck size={20} color={colors.brandSecondary} weight="fill" />} label="Premium Requests (Admin)" onPress={() => router.push("/admin")} tint={colors.brandSecondary} />
+            </>
+          ) : null}
         </View>
 
         <Text style={styles.section}>Privacy</Text>
