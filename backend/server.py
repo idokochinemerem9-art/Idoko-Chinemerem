@@ -1112,7 +1112,7 @@ async def list_ads(user: dict = Depends(get_current_user)):
             "created_at": a["created_at"],
         })
     currency = user.get("currency", "INR")
-    return {"ads": out, "ad_price": AD_PRICE[currency], "currency": currency, "symbol": CURRENCY_SYMBOL[currency]}
+    return {"ads": out, "ad_price": 0, "currency": currency, "symbol": CURRENCY_SYMBOL[currency], "is_premium": is_premium_active(user)}
 
 
 @api.post("/ads")
@@ -1123,14 +1123,10 @@ async def create_ad(data: AdIn, user: dict = Depends(get_current_user)):
     ad = {
         "_id": uuid.uuid4().hex, "user_id": user["_id"], "title": data.title, "description": data.description,
         "media_path": data.media_path, "link": data.link, "status": "active",
-        "amount": AD_PRICE[currency], "currency": currency, "deleted_at": None,
+        "amount": 0, "currency": currency, "deleted_at": None,
         "created_at": now_utc().isoformat(),
     }
     await db.ads.insert_one(ad)
-    await db.payments.insert_one({
-        "_id": uuid.uuid4().hex, "user_id": user["_id"], "type": "ad", "amount": AD_PRICE[currency],
-        "currency": currency, "method": "manual", "reference": "", "status": "verified", "created_at": now_utc().isoformat(),
-    })
     return {"ok": True, "id": ad["_id"]}
 
 

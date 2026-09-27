@@ -10,13 +10,13 @@ import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { apiFetch, mediaUrl, uploadFile } from "@/src/api";
+import { useAuth } from "@/src/auth";
 import { PrimaryButton } from "@/src/components/PrimaryButton";
 import { useToast } from "@/src/components/Toast";
-import { currency } from "@/src/format";
 import { makeStyles, radius, spacing, useTheme } from "@/src/theme";
 
 type Ad = { id: string; title: string; description: string; media_path: string; link: string; advertiser: { username: string; name: string } | null };
-type AdsData = { ads: Ad[]; ad_price: number; currency: string; symbol: string };
+type AdsData = { ads: Ad[]; ad_price: number; currency: string; symbol: string; is_premium: boolean };
 
 export default function Marketplace() {
   const styles = useStyles();
@@ -25,6 +25,7 @@ export default function Marketplace() {
   const router = useRouter();
   const toast = useToast();
   const queryClient = useQueryClient();
+  const { user } = useAuth();
 
   const { data, isLoading } = useQuery({ queryKey: ["ads"], queryFn: async () => apiFetch<AdsData>("/ads") });
 
@@ -37,6 +38,15 @@ export default function Marketplace() {
   const pick = async () => {
     const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.75, allowsEditing: true });
     if (!res.canceled && res.assets[0]) setUri(res.assets[0].uri);
+  };
+
+  const openCreate = () => {
+    if (!user?.is_premium) {
+      toast.show("Go Premium to post ads — it's free once you're Premium", "info");
+      router.push("/premium");
+      return;
+    }
+    setCreating(true);
   };
 
   const submit = async () => {
@@ -72,7 +82,7 @@ export default function Marketplace() {
           <TextInput testID="ad-title-input" value={title} onChangeText={setTitle} placeholder="What are you promoting?" placeholderTextColor={colors.muted} style={styles.input} />
           <Text style={styles.label}>Description</Text>
           <TextInput testID="ad-desc-input" value={desc} onChangeText={setDesc} placeholder="Describe your product or service" placeholderTextColor={colors.muted} multiline style={[styles.input, { minHeight: 80, textAlignVertical: "top" }]} />
-          <Text style={styles.price}>Placement fee: {currency(data?.ad_price ?? 0, data?.currency ?? "INR", data?.symbol)}/month</Text>
+          <Text style={styles.price}>✓ Free to post — included with your Premium plan</Text>
           <PrimaryButton testID="submit-ad-button" label="Publish Ad" onPress={submit} loading={loading} style={{ marginTop: spacing.md }} />
         </KeyboardAwareScrollView>
       ) : (
@@ -83,7 +93,7 @@ export default function Marketplace() {
           ListHeaderComponent={
             <View style={styles.banner}>
               <Storefront size={22} weight="fill" color={colors.brandSecondary} />
-              <Text style={styles.bannerText}>Promote your product from {currency(data?.ad_price ?? 0, data?.currency ?? "INR", data?.symbol)}/month</Text>
+              <Text style={styles.bannerText}>{user?.is_premium ? "Promote your products for free — included with Premium" : "Go Premium to promote your products on the Marketplace"}</Text>
             </View>
           }
           renderItem={({ item }) => (
@@ -103,7 +113,7 @@ export default function Marketplace() {
       )}
 
       {!creating ? (
-        <Pressable testID="create-ad-fab" onPress={() => setCreating(true)} style={[styles.fab, { bottom: insets.bottom + spacing.lg }]}>
+        <Pressable testID="create-ad-fab" onPress={openCreate} style={[styles.fab, { bottom: insets.bottom + spacing.lg }]}>
           <Plus size={24} weight="bold" color={colors.onBrandPrimary} />
           <Text style={styles.fabText}>Post Ad</Text>
         </Pressable>
