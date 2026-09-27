@@ -1,3 +1,4 @@
+import { useAudioPlayer } from "expo-audio";
 import { useVideoPlayer, VideoView } from "expo-video";
 import { SpeakerSimpleHigh, SpeakerSimpleSlash } from "phosphor-react-native";
 import { useEffect, useState } from "react";
@@ -6,29 +7,47 @@ import { Pressable, StyleProp, View, ViewStyle } from "react-native";
 import { makeStyles, radius, spacing } from "@/src/theme";
 
 // Feed video: autoplays muted + looping while the card is the active viewport item.
-export function FeedVideo({ uri, active, style }: { uri?: string; active: boolean; style?: StyleProp<ViewStyle> }) {
+// If a music preview URL is attached, the track plays instead of the video's own audio.
+export function FeedVideo({ uri, active, style, musicUrl }: { uri?: string; active: boolean; style?: StyleProp<ViewStyle>; musicUrl?: string }) {
   const styles = useStyles();
   const [muted, setMuted] = useState(true);
+  const hasMusic = !!musicUrl;
 
   const player = useVideoPlayer(uri ?? "", (p) => {
     p.loop = true;
     p.muted = true;
   });
 
+  const music = useAudioPlayer(hasMusic ? { uri: musicUrl! } : null);
+
   useEffect(() => {
     try {
       if (active) player.play();
       else player.pause();
     } catch {
-      // player may be released during navigation
+      // released during navigation
     }
-  }, [active, player]);
+    if (hasMusic) {
+      try {
+        music.loop = true;
+        if (active && !muted) music.play();
+        else music.pause();
+      } catch {
+        // released
+      }
+    }
+  }, [active, player, music, hasMusic, muted]);
 
   const toggleMute = () => {
     const next = !muted;
     setMuted(next);
-    player.muted = next;
-    if (!next) player.play();
+    if (hasMusic) {
+      if (next) music.pause();
+      else music.play();
+    } else {
+      player.muted = next;
+      if (!next) player.play();
+    }
   };
 
   return (

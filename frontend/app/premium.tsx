@@ -12,6 +12,7 @@ import { apiFetch } from "@/src/api";
 import { GlassView } from "@/src/components/GlassView";
 import { PrimaryButton } from "@/src/components/PrimaryButton";
 import { useToast } from "@/src/components/Toast";
+import { payForPremium } from "@/src/payments";
 import { useAuth } from "@/src/auth";
 import { currency, formatCountdown } from "@/src/format";
 import { makeStyles, radius, spacing, useTheme } from "@/src/theme";
@@ -37,8 +38,24 @@ export default function Premium() {
   const { refreshUser } = useAuth();
 
   const { data, isLoading, refetch } = useQuery({ queryKey: ["premium"], queryFn: async () => apiFetch<PremiumStatus>("/premium/status") });
+  const { data: payCfg } = useQuery({ queryKey: ["paymentsConfig"], queryFn: async () => apiFetch<{ enabled: boolean }>("/payments/config") });
   const [remaining, setRemaining] = useState(0);
   const [busy, setBusy] = useState(false);
+
+  const razorpayPay = async () => {
+    setBusy(true);
+    try {
+      await payForPremium();
+      toast.show("Payment verified — Premium is active! 👑", "success");
+      refreshUser();
+      queryClient.invalidateQueries({ queryKey: ["premium"] });
+      refetch();
+    } catch (e: any) {
+      toast.show(e?.message ?? "Payment failed", "error");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (data?.window.active) setRemaining(data.window.remaining_seconds);
@@ -156,8 +173,14 @@ export default function Premium() {
                 <Text style={styles.payNote}>Send {currency(data?.price ?? 0, data?.currency ?? "INR", data?.symbol)}, then tap the button below.</Text>
               </GlassView>
 
-              <PrimaryButton testID="subscribe-button" label="I've Paid — Activate Premium" onPress={subscribe} loading={busy} style={{ marginTop: spacing.lg }} />
-              <Text style={styles.disclaimer}>Manual verification mode. A payment gateway will auto-verify in production.</Text>
+              {payCfg?.enabled ? (
+                <PrimaryButton testID="razorpay-pay-button" label={`Pay ${currency(data?.price ?? 0, data?.currency ?? "INR", data?.symbol)} with Razorpay`} onPress={razorpayPay} loading={busy} style={{ marginTop: spacing.lg }} />
+              ) : (
+                <>
+                  <PrimaryButton testID="subscribe-button" label="I've Paid — Activate Premium" onPress={subscribe} loading={busy} style={{ marginTop: spacing.lg }} />
+                  <Text style={styles.disclaimer}>Manual mode. Add Razorpay keys for instant, backend-verified activation.</Text>
+                </>
+              )}
             </>
           )}
         </ScrollView>

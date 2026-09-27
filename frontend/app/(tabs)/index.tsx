@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { apiFetch } from "@/src/api";
 import { PostCard, type Post } from "@/src/components/PostCard";
+import { StoriesBar } from "@/src/components/StoriesBar";
 import { makeStyles, radius, spacing, useTheme } from "@/src/theme";
 
 const PAGE = 8;
@@ -87,6 +88,7 @@ export default function Feed() {
         contentContainerStyle={{ paddingTop: insets.top + 116, paddingBottom: tabChrome }}
         onEndReachedThreshold={0.5}
         onEndReached={() => query.hasNextPage && !query.isFetchingNextPage && query.fetchNextPage()}
+        ListHeaderComponent={<StoriesBar />}
         refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={query.refetch} tintColor={colors.brand} />}
         ListEmptyComponent={
           query.isLoading ? (

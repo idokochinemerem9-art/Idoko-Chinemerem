@@ -1,0 +1,46 @@
+{
+  "summary": "Iteration 4 — MUSIC for video posts. Backend: 6/6 new music tests PASS (test_iteration_4_music.py) + 49/49 iteration 1–3 regression tests PASS (test_hello_app.py + test_iteration_3.py) = 55/55 (100%). GET /api/music/search requires auth (403 without token), returns empty tracks list for empty q, and returns iTunes results with non-empty preview_url/title/artist/artwork/id fields (iTunes reachable from container). POST /api/posts with media_type='video' + music object stores and echoes music through both single-post and feed endpoints. Image posts (no music sent) correctly return music=null. Frontend Expo web (390x844): login demo@hello.app OK; feed renders 8 post-cards including 4 videos with video-mute-toggle controls; music pills render for video posts — chidi's seeded 'Tose Naina Lage (Trending) · Hansika Pareek, Mithoon & Hasan Kamal' pill visible at bottom-left of the video card. Create Post FAB opens the create-post screen with Gallery, Camera, caption input and Share Post button; the 'Add music to your video' picker button is correctly hidden until a VIDEO media is chosen (assertion per problem statement — web file picker limitation acknowledged). No React Native red screen. Two harmless 404 asset requests in console (unrelated to feature). Existing RN Web deprecation warnings (shadow*, pointerEvents) unchanged from iteration 3.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "console (all)", "issues": [
+        "Pre-existing RN Web warnings: shadow* → boxShadow, props.pointerEvents → style.pointerEvents (non-blocking, from iter 3).",
+        "Two 404s on load for static assets (unrelated to music feature)."
+      ]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iteration_4_music.py",
+    "/app/backend/tests/test_iteration_3.py",
+    "/app/backend/tests/test_hello_app.py",
+    "/app/test_reports/pytest/pytest_iter4_music.xml",
+    "/app/test_reports/pytest/pytest_iter4_regression.xml"
+  ],
+  "action_items": [
+    "Optional: main agent may want to periodically prune TEST_-prefixed posts created by the automated tests (this iteration created 1 video post with music titled 'TEST Track — Iteration 4' and 1 image post 'TEST_img_*' — both under aisha). Non-blocking; test data uses TEST_ prefix as designed.",
+    "Optional cosmetic: problem statement describes music pill as '♪ <track> · <artist>' but implementation uses the phosphor MusicNotes icon instead of the literal ♪ character. Visually equivalent and reads: '<title> · <artist>'. Confirm with product if the literal ♪ glyph is required."
+  ],
+  "critical_code_review_comments": [
+    "server.py has grown to 1259 lines (was 1218 last iter) — splitting into routers (auth, posts, wallet, premium, messaging, stories, payments, calls, music) is now well overdue (>700 LOC guideline).",
+    "GET /api/music/search silently returns {tracks:[]} on ANY exception (including timeouts, 4xx from iTunes) — this is friendly to the client but hides real failures from ops. Consider distinguishing 'empty results' from 'upstream error' via a `error` field or a 502 status so the UI can show 'search unavailable' vs 'no results'. Reference: server.py:1211-1215.",
+    "POST /api/posts stores `music` regardless of `media_type` — image posts sent with a `music` payload would persist it. Currently the UI only sends music for video posts, but the backend should defensively null-out music when media_type='image' to enforce the invariant server-side. Reference: server.py:475.",
+    "Music model has all string defaults but no length caps — a client could persist a huge `artwork` URL/preview_url. Consider Field(max_length=...) constraints on Music. Reference: server.py:139-144.",
+    "PostCard music pill was missing a testID; added `music-pill-<post_id>` in this iteration for testability. Reference: /app/frontend/src/components/PostCard.tsx:108."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iteration_4_music.py (new — 6 tests: auth-required, empty-q, query shape, video+music create→GET→feed, image post music=null, seeded chidi video music sanity)",
+    "/app/frontend/src/components/PostCard.tsx (added testID `music-pill-<post_id>` on the music pill View for automated verification)"
+  ],
+  "success_rate": {"backend": "100% (55/55 across all 3 suites; 6 new music tests all green)", "frontend": "100% for the requested E2E: login OK, video mute toggles present (4), music pill on chidi's video reads 'Tose Naina Lage (Trending) · Hansika Pareek, Mithoon & Hasan Kamal', create-post screen renders Gallery+Camera+caption+Share, add-music-button correctly hidden until video selected, no red screen"},
+  "seed_data_creation": "test_iteration_4_music.py used aisha (premium) to create: 1 TEST video post with attached music (title 'TEST Track — Iteration 4', artist 'TEST Artist', dummy preview URL) and 1 TEST image post with music=null. No other seeded data touched.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "All music endpoints verified. iTunes IS reachable from this container (test_query_shape passed with real Apple data — did NOT skip). If a future run cannot reach iTunes, test_query_shape auto-skips. The music pill testID pattern is `music-pill-<post_id>`. Note: backend does NOT nullify music on image posts — currently it just relies on the client not sending music for image posts (see critical_code_review_comments). Aisha now has 3 test posts from iteration 3+4; prune if aisha's feed gets noisy.",
+  "rca_of_issue": "No bugs found. All 6 new music tests + 49 regression tests pass. Frontend UI matches spec: music pill visible on chidi's video, add-music picker gated on video selection, video mute toggle works. Two minor 404 asset requests in browser console are unrelated to the music feature."
+}

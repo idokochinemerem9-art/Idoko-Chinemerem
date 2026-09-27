@@ -6,6 +6,7 @@ import { Platform, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { makeStyles, radius, spacing, useTheme } from "@/src/theme";
+import { AssistantFab } from "@/src/components/AssistantFab";
 
 const ICONS: Record<string, any> = {
   index: House,
@@ -45,12 +46,15 @@ function FloatingTabBar({ state, navigation }: any) {
 
 export default function TabsLayout() {
   return (
-    <Tabs screenOptions={{ headerShown: false }} tabBar={(props) => <FloatingTabBar {...props} />}>
-      <Tabs.Screen name="index" />
-      <Tabs.Screen name="wallet" />
-      <Tabs.Screen name="roast" />
-      <Tabs.Screen name="profile" />
-    </Tabs>
+    <View style={{ flex: 1 }}>
+      <Tabs screenOptions={{ headerShown: false }} tabBar={(props) => <FloatingTabBar {...props} />}>
+        <Tabs.Screen name="index" />
+        <Tabs.Screen name="wallet" />
+        <Tabs.Screen name="roast" />
+        <Tabs.Screen name="profile" />
+      </Tabs>
+      <AssistantFab />
+    </View>
   );
 }
 

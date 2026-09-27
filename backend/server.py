@@ -1,4 +1,8 @@
 import os
+import re
+import json
+import hmac
+import hashlib
 import uuid
 import logging
 from pathlib import Path
@@ -8,7 +12,7 @@ from typing import List, Optional, Literal
 import jwt
 import requests
 from dotenv import load_dotenv
-from fastapi import FastAPI, APIRouter, HTTPException, Depends, UploadFile, File, Query, Response
+from fastapi import FastAPI, APIRouter, HTTPException, Depends, UploadFile, File, Query, Response, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from starlette.middleware.cors import CORSMiddleware
 from starlette.concurrency import run_in_threadpool
@@ -131,10 +135,21 @@ class LoginIn(BaseModel):
     password: str
 
 
+class Music(BaseModel):
+    id: str = ""
+    title: str
+    artist: str = ""
+    artwork: str = ""
+    preview_url: str = ""
+
+
 class PostIn(BaseModel):
     media_path: str
     media_type: Literal["image", "video"] = "image"
     caption: str = ""
+    music: Optional[Music] = None
+    overlay_text: Optional[str] = None
+    filter: Optional[str] = None
 
 
 class CommentIn(BaseModel):
@@ -160,6 +175,10 @@ class ProfileUpdateIn(BaseModel):
     name: Optional[str] = None
     bio: Optional[str] = None
     avatar_path: Optional[str] = None
+    location: Optional[str] = None
+    website: Optional[str] = None
+    is_private: Optional[bool] = None
+    language: Optional[str] = None
 
 
 class MessageIn(BaseModel):
@@ -246,6 +265,10 @@ def public_user(u: dict) -> dict:
         "name": u.get("name"),
         "bio": u.get("bio", ""),
         "avatar_path": u.get("avatar_path"),
+        "location": u.get("location", ""),
+        "website": u.get("website", ""),
+        "is_private": u.get("is_private", False),
+        "language": u.get("language", "en"),
         "country": u.get("country"),
         "currency": u.get("currency"),
         "followers_count": u.get("followers_count", 0),
@@ -280,13 +303,15 @@ async def check_limit(user: dict, action: str):
         raise HTTPException(403, f"Daily {action} limit reached ({limits[action]}). Go Premium for expanded access.")
 
 
-async def bump_usage_and_reward(user: dict, action: str):
+async def bump_usage_and_reward(user: dict, action: str, give_reward: bool = True):
     key = today_key()
     await db.daily_usage.update_one(
         {"user_id": user["_id"], "date": key},
         {"$inc": {action: 1}},
         upsert=True,
     )
+    if not give_reward:
+        return 0
     currency = user.get("currency", "INR")
     reward = REWARDS[currency][action]
     await db.users.update_one({"_id": user["_id"]}, {"$inc": {"wallet_balance": reward}})
@@ -302,6 +327,33 @@ async def bump_usage_and_reward(user: dict, action: str):
         "created_at": now_utc().isoformat(),
     })
     return reward
+
+
+async def llm_text(system: str, prompt: str, provider: str = "openai", model: str = "gpt-5.4") -> str:
+    from emergentintegrations.llm.chat import LlmChat, UserMessage
+    chat = LlmChat(api_key=EMERGENT_KEY, session_id=f"util-{uuid.uuid4().hex[:8]}", system_message=system).with_model(provider, model)
+    resp = await chat.send_message(UserMessage(text=prompt))
+    return resp if isinstance(resp, str) else str(resp)
+
+
+COMMENT_MIN_WORDS = 7
+
+
+async def comment_is_rewardable(text: str) -> bool:
+    words = re.findall(r"[\w']+", text or "", flags=re.UNICODE)
+    if len(words) < COMMENT_MIN_WORDS:
+        return False
+    try:
+        ans = await llm_text(
+            "You are a strict classifier. Answer with only 'YES' or 'NO'. "
+            "Does the user's message read as a coherent, meaningful sentence in some language "
+            "(not spam, gibberish, repeated words, or random characters)?",
+            text,
+        )
+        return ans.strip().upper().startswith("Y")
+    except Exception as e:
+        logger.error(f"comment sense-check failed: {e}")
+        return False  # fail closed: no reward if we cannot verify quality
 
 
 # ---------------------------------------------------------------------------
@@ -410,6 +462,9 @@ async def serialize_post(p: dict, viewer_id: str) -> dict:
         "created_at": p.get("created_at"),
         "liked_by_me": liked,
         "is_ad": p.get("is_ad", False),
+        "music": p.get("music"),
+        "overlay_text": p.get("overlay_text"),
+        "filter": p.get("filter"),
         "author": {
             "id": author["_id"],
             "username": author.get("username"),
@@ -429,6 +484,9 @@ async def create_post(data: PostIn, user: dict = Depends(get_current_user)):
         "media_path": data.media_path,
         "media_type": data.media_type,
         "caption": data.caption,
+        "music": data.music.dict() if (data.music and data.media_type == "video") else None,
+        "overlay_text": (data.overlay_text or "").strip()[:120] or None,
+        "filter": data.filter or None,
         "likes_count": 0,
         "comments_count": 0,
         "is_ad": False,
@@ -535,10 +593,10 @@ async def add_comment(post_id: str, data: CommentIn, user: dict = Depends(get_cu
     }
     await db.comments.insert_one(comment)
     await db.posts.update_one({"_id": post_id}, {"$inc": {"comments_count": 1}})
-    reward = 0
-    if p["user_id"] != user["_id"]:
-        reward = await bump_usage_and_reward(user, "comment")
+    rewardable = p["user_id"] != user["_id"] and await comment_is_rewardable(data.text)
+    reward = await bump_usage_and_reward(user, "comment", give_reward=rewardable)
     return {"id": comment["_id"], "text": comment["text"], "created_at": comment["created_at"], "reward": reward,
+            "reward_hint": None if rewardable else "Write a meaningful comment of 7+ words to earn a reward.",
             "author": {"id": user["_id"], "username": user.get("username"), "name": user.get("name"), "avatar_path": user.get("avatar_path")}}
 
 
@@ -576,6 +634,37 @@ async def toggle_follow(user_id: str, user: dict = Depends(get_current_user)):
     await db.users.update_one({"_id": user_id}, {"$inc": {"followers_count": 1}})
     await db.users.update_one({"_id": user["_id"]}, {"$inc": {"following_count": 1}})
     return {"following": True}
+
+
+async def _people(ids: list, viewer_id: str) -> list:
+    if not ids:
+        return []
+    users = await db.users.find({"_id": {"$in": ids}}).to_list(length=1000)
+    by_id = {u["_id"]: u for u in users}
+    my_follows = await db.follows.find({"follower_id": viewer_id}).to_list(length=5000)
+    following_ids = {f["following_id"] for f in my_follows}
+    out = []
+    for uid in ids:
+        u = by_id.get(uid)
+        if not u:
+            continue
+        d = public_user(u)
+        d["is_following"] = uid in following_ids
+        d["is_me"] = uid == viewer_id
+        out.append(d)
+    return out
+
+
+@api.get("/users/{user_id}/followers")
+async def list_followers(user_id: str, user: dict = Depends(get_current_user)):
+    rels = await db.follows.find({"following_id": user_id}).sort("created_at", -1).to_list(length=1000)
+    return {"users": await _people([r["follower_id"] for r in rels], user["_id"])}
+
+
+@api.get("/users/{user_id}/following")
+async def list_following(user_id: str, user: dict = Depends(get_current_user)):
+    rels = await db.follows.find({"follower_id": user_id}).sort("created_at", -1).to_list(length=1000)
+    return {"users": await _people([r["following_id"] for r in rels], user["_id"])}
 
 
 @api.get("/discover/users")
@@ -787,10 +876,63 @@ async def get_messages(other_id: str, user: dict = Depends(get_current_user)):
     cid = conv_id(user["_id"], other_id)
     msgs = await db.messages.find({"conversation_id": cid}).sort("created_at", 1).limit(200).to_list(length=200)
     other = await db.users.find_one({"_id": other_id})
+    online, other_typing, last_seen = False, False, None
+    if other:
+        last_seen = other.get("last_seen")
+        if last_seen:
+            try:
+                online = (now_utc() - datetime.fromisoformat(last_seen)).total_seconds() < 60
+            except Exception:
+                online = False
+        td = await db.typing.find_one({"conversation_id": cid, "user_id": other_id})
+        if td and td.get("until"):
+            try:
+                other_typing = datetime.fromisoformat(td["until"]) > now_utc()
+            except Exception:
+                other_typing = False
     return {
         "messages": [serialize_message(m, user["_id"]) for m in msgs],
         "other": {"id": other["_id"], "username": other.get("username"), "name": other.get("name"), "avatar_path": other.get("avatar_path")} if other else None,
+        "other_online": online, "other_typing": other_typing, "other_last_seen": last_seen,
     }
+
+
+@api.post("/presence/ping")
+async def presence_ping(user: dict = Depends(get_current_user)):
+    await db.users.update_one({"_id": user["_id"]}, {"$set": {"last_seen": now_utc().isoformat()}})
+    return {"ok": True}
+
+
+@api.post("/conversations/{other_id}/typing")
+async def set_typing(other_id: str, user: dict = Depends(get_current_user)):
+    cid = conv_id(user["_id"], other_id)
+    await db.typing.update_one(
+        {"conversation_id": cid, "user_id": user["_id"]},
+        {"$set": {"until": (now_utc() + timedelta(seconds=6)).isoformat()}},
+        upsert=True,
+    )
+    return {"ok": True}
+
+
+class TranslateIn(BaseModel):
+    text: str
+    target: str = "English"
+
+
+@api.post("/translate")
+async def translate(data: TranslateIn, user: dict = Depends(get_current_user)):
+    if not data.text.strip():
+        return {"translated": ""}
+    try:
+        out = await llm_text(
+            f"You are a professional translator. Translate the user's text into {data.target}. "
+            "Output ONLY the translated text with no quotes, labels, or explanations.",
+            data.text,
+        )
+        return {"translated": out.strip()}
+    except Exception as e:
+        logger.error(f"translate failed: {e}")
+        raise HTTPException(500, "Translation failed")
 
 
 @api.post("/messages/{message_id}/react")
@@ -898,6 +1040,8 @@ async def list_ads(user: dict = Depends(get_current_user)):
 
 @api.post("/ads")
 async def create_ad(data: AdIn, user: dict = Depends(get_current_user)):
+    if not is_premium_active(user):
+        raise HTTPException(403, "Go Premium to promote your products on the Marketplace.")
     currency = user.get("currency", "INR")
     ad = {
         "_id": uuid.uuid4().hex, "user_id": user["_id"], "title": data.title, "description": data.description,
@@ -911,6 +1055,327 @@ async def create_ad(data: AdIn, user: dict = Depends(get_current_user)):
         "currency": currency, "method": "manual", "reference": "", "status": "verified", "created_at": now_utc().isoformat(),
     })
     return {"ok": True, "id": ad["_id"]}
+
+
+# ---------------------------------------------------------------------------
+# Stories (24h)
+# ---------------------------------------------------------------------------
+class StoryIn(BaseModel):
+    media_path: str
+    media_type: Literal["image", "video"] = "image"
+
+
+@api.post("/stories")
+async def create_story(data: StoryIn, user: dict = Depends(get_current_user)):
+    s = {
+        "_id": uuid.uuid4().hex, "user_id": user["_id"], "media_path": data.media_path,
+        "media_type": data.media_type, "created_at": now_utc().isoformat(),
+        "expires_at": (now_utc() + timedelta(hours=24)).isoformat(),
+    }
+    await db.stories.insert_one(s)
+    return {"ok": True, "id": s["_id"]}
+
+
+@api.get("/stories")
+async def list_stories(user: dict = Depends(get_current_user)):
+    follows = await db.follows.find({"follower_id": user["_id"]}).to_list(length=2000)
+    ids = {f["following_id"] for f in follows}
+    ids.add(user["_id"])
+    now_iso = now_utc().isoformat()
+    stories = await db.stories.find({"user_id": {"$in": list(ids)}, "expires_at": {"$gt": now_iso}}).sort("created_at", 1).to_list(length=500)
+    grouped: dict = {}
+    for st in stories:
+        grouped.setdefault(st["user_id"], []).append({"id": st["_id"], "media_path": st["media_path"], "media_type": st.get("media_type", "image"), "created_at": st["created_at"]})
+    out = []
+    for uid, items in grouped.items():
+        u = await db.users.find_one({"_id": uid})
+        if not u:
+            continue
+        out.append({
+            "user": {"id": u["_id"], "username": u.get("username"), "name": u.get("name"), "avatar_path": u.get("avatar_path")},
+            "items": items, "is_me": uid == user["_id"],
+        })
+    out.sort(key=lambda g: (not g["is_me"]))  # self first
+    return {"stories": out}
+
+
+# ---------------------------------------------------------------------------
+# Payments — Razorpay (backend-verified). Premium/ads activate only on verify.
+# ---------------------------------------------------------------------------
+PAYMENT_PRODUCTS = {"premium": {"amount": 19900, "currency": "INR", "label": "Hello Premium (monthly)"}}
+
+
+def razorpay_client():
+    kid = os.environ.get("RAZORPAY_KEY_ID")
+    ks = os.environ.get("RAZORPAY_KEY_SECRET")
+    if not kid or not ks:
+        return None
+    import razorpay
+    return razorpay.Client(auth=(kid, ks))
+
+
+@api.get("/payments/config")
+async def payments_config(user: dict = Depends(get_current_user)):
+    return {"enabled": bool(os.environ.get("RAZORPAY_KEY_ID")), "key_id": os.environ.get("RAZORPAY_KEY_ID", "")}
+
+
+class OrderIn(BaseModel):
+    product: Literal["premium"] = "premium"
+
+
+@api.post("/payments/order")
+async def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
+    client = razorpay_client()
+    if not client:
+        raise HTTPException(503, "Payments are not configured yet")
+    p = PAYMENT_PRODUCTS[body.product]
+    order = client.order.create(data={
+        "amount": p["amount"], "currency": p["currency"],
+        "receipt": f"{user['_id'][:20]}-{body.product}-{int(now_utc().timestamp())}"[:40],
+        "notes": {"user_id": user["_id"], "product": body.product},
+    })
+    await db.payments.insert_one({
+        "_id": uuid.uuid4().hex, "user_id": user["_id"], "type": body.product,
+        "amount": p["amount"], "currency": p["currency"], "razorpay_order_id": order["id"],
+        "status": "pending", "method": "razorpay", "created_at": now_utc().isoformat(),
+    })
+    return {"order_id": order["id"], "amount": p["amount"], "currency": p["currency"], "key_id": os.environ["RAZORPAY_KEY_ID"]}
+
+
+class VerifyIn(BaseModel):
+    razorpay_order_id: str
+    razorpay_payment_id: str
+    razorpay_signature: str
+
+
+async def _activate_premium(user_id: str):
+    until = (now_utc() + timedelta(days=30)).isoformat()
+    await db.users.update_one({"_id": user_id}, {"$set": {"premium_until": until}})
+    return until
+
+
+@api.post("/payments/verify")
+async def verify_payment(body: VerifyIn, user: dict = Depends(get_current_user)):
+    client = razorpay_client()
+    if not client:
+        raise HTTPException(503, "Payments are not configured yet")
+    record = await db.payments.find_one({"razorpay_order_id": body.razorpay_order_id, "user_id": user["_id"]})
+    if not record:
+        raise HTTPException(404, "Unknown order")
+    try:
+        client.utility.verify_payment_signature({
+            "razorpay_order_id": body.razorpay_order_id,
+            "razorpay_payment_id": body.razorpay_payment_id,
+            "razorpay_signature": body.razorpay_signature,
+        })
+        payment = client.payment.fetch(body.razorpay_payment_id)
+    except Exception:
+        raise HTTPException(400, "Invalid payment signature")
+    if payment.get("order_id") != record["razorpay_order_id"] or payment.get("amount") != record["amount"] or payment.get("status") != "captured":
+        raise HTTPException(400, "Payment is not a captured match")
+    await db.payments.update_one({"_id": record["_id"], "status": {"$ne": "active"}}, {"$set": {"status": "active", "razorpay_payment_id": body.razorpay_payment_id, "activated_at": now_utc().isoformat()}})
+    if record["type"] == "premium":
+        until = await _activate_premium(user["_id"])
+        fresh = await db.users.find_one({"_id": user["_id"]})
+        return {"status": "active", "premium_until": until, "user": public_user(fresh)}
+    return {"status": "active"}
+
+
+@api.post("/payments/razorpay/webhook")
+async def razorpay_webhook(request: Request):
+    secret = os.environ.get("RAZORPAY_WEBHOOK_SECRET")
+    if not secret:
+        raise HTTPException(503, "Webhook not configured")
+    raw = await request.body()
+    signature = request.headers.get("x-razorpay-signature", "")
+    expected = hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, signature):
+        raise HTTPException(400, "Invalid webhook signature")
+    event = json.loads(raw)
+    if event.get("event") in ("order.paid", "payment.captured"):
+        entity = event.get("payload", {}).get("payment", {}).get("entity", {})
+        order_id = entity.get("order_id")
+        if order_id:
+            record = await db.payments.find_one({"razorpay_order_id": order_id})
+            if record and entity.get("amount") == record["amount"] and entity.get("status") == "captured":
+                await db.payments.update_one({"razorpay_order_id": order_id}, {"$set": {"status": "active", "razorpay_payment_id": entity["id"], "activated_at": now_utc().isoformat()}})
+                if record.get("type") == "premium":
+                    await _activate_premium(record["user_id"])
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Calls — Agora RTC token (voice/video). Native build only.
+# ---------------------------------------------------------------------------
+def _uid_from_id(user_id: str) -> int:
+    return (int(hashlib.sha256(user_id.encode()).hexdigest(), 16) % (2 ** 31 - 2)) + 1
+
+
+class CallTokenIn(BaseModel):
+    peer_id: str
+    mode: Literal["audio", "video"] = "video"
+    channel: Optional[str] = None
+
+
+@api.get("/calls/config")
+async def calls_config(user: dict = Depends(get_current_user)):
+    return {"enabled": bool(os.environ.get("AGORA_APP_ID")), "app_id": os.environ.get("AGORA_APP_ID", "")}
+
+
+@api.post("/calls/token")
+async def call_token(body: CallTokenIn, user: dict = Depends(get_current_user)):
+    app_id = os.environ.get("AGORA_APP_ID")
+    cert = os.environ.get("AGORA_APP_CERTIFICATE")
+    if not app_id or not cert:
+        raise HTTPException(503, "Calls are not configured yet")
+    try:
+        from agora_token_builder import RtcTokenBuilder
+    except Exception:
+        raise HTTPException(503, "Call token builder unavailable")
+    channel = body.channel or ("call_" + conv_id(user["_id"], body.peer_id))
+    uid = _uid_from_id(user["_id"])
+    expires = int(now_utc().timestamp()) + 3600
+    token = RtcTokenBuilder.buildTokenWithUid(app_id, cert, channel, uid, 1, expires)
+    await db.calls.insert_one({
+        "_id": uuid.uuid4().hex, "channel": channel, "caller_id": user["_id"],
+        "peer_id": body.peer_id, "mode": body.mode, "created_at": now_utc().isoformat(),
+    })
+    return {"app_id": app_id, "channel": channel, "uid": uid, "token": token, "mode": body.mode, "expires_at": expires}
+
+
+@api.get("/music/search")
+async def music_search(q: str = Query(""), user: dict = Depends(get_current_user)):
+    if not q.strip():
+        return {"tracks": []}
+
+    def fetch():
+        r = requests.get("https://itunes.apple.com/search", params={"term": q, "media": "music", "limit": 25}, timeout=15)
+        r.raise_for_status()
+        return r.json().get("results", [])
+
+    try:
+        results = await run_in_threadpool(fetch)
+    except Exception as e:
+        logger.error(f"music search failed: {e}")
+        return {"tracks": []}
+    tracks = []
+    for it in results:
+        if not it.get("previewUrl"):
+            continue
+        tracks.append({
+            "id": str(it.get("trackId", "")),
+            "title": it.get("trackName", ""),
+            "artist": it.get("artistName", ""),
+            "artwork": (it.get("artworkUrl100") or "").replace("100x100bb", "200x200bb"),
+            "preview_url": it.get("previewUrl"),
+        })
+    return {"tracks": tracks}
+
+
+# ---------------------------------------------------------------------------
+# AI voice assistant ("Hey")
+# ---------------------------------------------------------------------------
+class AssistantIn(BaseModel):
+    message: str
+    history: list = []
+
+
+class TTSIn(BaseModel):
+    text: str
+    voice: str = "female"
+
+
+VOICE_MAP = {"male": "onyx", "female": "nova"}
+
+ASSISTANT_SYSTEM = (
+    "You are Hey, the friendly in-app AI assistant for the Hello social app. "
+    "Talk warmly and conversationally like a helpful friend. Keep replies short (1-4 sentences) "
+    "because they are often read aloud. Help the user use the app and answer general questions. "
+    "Screens you can guide users to: Feed/home, Wallet & earnings, AI Camera Roast, Profile, "
+    "Create Post (photo/video with music, filters and text overlay), Search, Marketplace/Advertise "
+    "(needs Premium), Find Partner (Premium), Messages/chat with translation, Stories, Premium upgrade, "
+    "Settings, Edit Profile, and Followers/Following. "
+    "Free users get 1 post, 15 likes and 15 comments a day; Premium unlocks more and rewards land in the wallet. "
+    "If the user clearly wants to open a screen, append a final line exactly like ROUTE:/path using one of: "
+    "/(tabs)/index, /(tabs)/wallet, /(tabs)/roast, /(tabs)/profile, /create-post, /search, /marketplace, "
+    "/partner, /premium, /settings, /edit-profile, /messages. Only add ROUTE when navigation is intended."
+)
+
+VALID_ROUTES = {
+    "/(tabs)/index", "/(tabs)/wallet", "/(tabs)/roast", "/(tabs)/profile", "/create-post",
+    "/search", "/marketplace", "/partner", "/premium", "/settings", "/edit-profile", "/messages",
+}
+
+
+@api.post("/assistant/chat")
+async def assistant_chat(data: AssistantIn, user: dict = Depends(get_current_user)):
+    convo = ""
+    for h in (data.history or [])[-6:]:
+        role = h.get("role", "user")
+        convo += f"{role}: {h.get('content', '')}\n"
+    prompt = (convo + f"user: {data.message}").strip()
+    try:
+        text = await llm_text(ASSISTANT_SYSTEM, prompt)
+    except Exception as e:
+        logger.error(f"assistant chat failed: {e}")
+        raise HTTPException(500, "Assistant is unavailable right now")
+    route = None
+    if "ROUTE:" in text:
+        head, _, tail = text.partition("ROUTE:")
+        text = head.strip()
+        candidate = tail.strip().split()[0].strip() if tail.strip() else ""
+        if candidate in VALID_ROUTES:
+            route = candidate
+    return {"reply": text or "Sure!", "route": route}
+
+
+@api.post("/assistant/tts")
+async def assistant_tts(data: TTSIn, user: dict = Depends(get_current_user)):
+    from emergentintegrations.llm.openai import OpenAITextToSpeech
+    txt = re.sub(r"https?://\S+", "", data.text or "")
+    txt = re.sub(r"[*_#>~|`]", "", txt).strip()[:1000]
+    if not txt:
+        raise HTTPException(400, "Nothing to speak")
+    voice = VOICE_MAP.get(data.voice, "nova")
+    tts = OpenAITextToSpeech(api_key=EMERGENT_KEY)
+    try:
+        audio = await tts.generate_speech(text=txt, model="tts-1", voice=voice)
+    except Exception as e:
+        logger.error(f"tts failed: {e}")
+        raise HTTPException(500, "Could not generate voice")
+    path = f"{APP_NAME}/tts/{uuid.uuid4().hex}.mp3"
+    await run_in_threadpool(put_object, path, audio, "audio/mpeg")
+    return {"media_path": path}
+
+
+@api.post("/assistant/stt")
+async def assistant_stt(file: UploadFile = File(...), user: dict = Depends(get_current_user)):
+    from emergentintegrations.llm.openai import OpenAISpeechToText
+    import tempfile
+    raw = await file.read()
+    ext = (file.filename or "audio.m4a").split(".")[-1].lower()
+    if ext not in ("mp3", "mp4", "mpeg", "mpga", "m4a", "wav", "webm"):
+        ext = "m4a"
+    tmp = tempfile.NamedTemporaryFile(delete=False, suffix=f".{ext}")
+    tmp.write(raw)
+    tmp.flush()
+    tmp.close()
+    stt = OpenAISpeechToText(api_key=EMERGENT_KEY)
+    try:
+        with open(tmp.name, "rb") as fh:
+            result = await stt.transcribe(fh, model="whisper-1", response_format="json")
+    except Exception as e:
+        logger.error(f"stt failed: {e}")
+        raise HTTPException(500, "Could not understand audio")
+    finally:
+        try:
+            os.unlink(tmp.name)
+        except OSError:
+            pass
+    text = getattr(result, "text", None)
+    if text is None and isinstance(result, dict):
+        text = result.get("text")
+    return {"text": (text or "").strip()}
 
 
 app.include_router(api)

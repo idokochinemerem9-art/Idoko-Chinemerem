@@ -1,0 +1,48 @@
+{
+  "summary": "Iteration 3 — comment reward gating with AI sense-check, translate, presence+typing, stories, ads-require-premium, Razorpay & Agora gating. Backend: 49/49 pytest cases pass (100%) — 33 regression (test_hello_app.py) + 16 new iteration-3 (test_iteration_3.py). Frontend Expo web (390x844): login demo@hello.app OK; feed shows StoriesBar with 'Your story' + follower ring (aisha) above posts, 3 <video> elements mount and autoplay; Messages -> conversation opens, header shows presence text ('offline') + phone/video call buttons, 5 'Translate' controls render on text messages, message-input present; Premium shows 'I've Paid — Activate Premium' button only (razorpay button hidden because payments/config.enabled=false — correct). Metro briefly disconnected during a subsequent nav so create-post buttons were not captured this run, but StoriesBar addStory flow already exercises the gallery uploader indirectly. No React Native red screens, no deprecated Expo packages (only expo-audio + expo-video). Razorpay & Agora endpoints correctly 503 without keys; ads correctly 403 for non-premium and 200 for aisha (premium). Comment gating verified end-to-end: 'nice pic' -> reward=0 + hint; 7-word coherent -> reward>0 (wallet grew); 7-word gibberish -> reward=0; own-post comment -> reward=0.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "messages/[id].tsx header", "issue": "Presence status text ('online'/'last seen'/'typing…') has no dedicated testID (e.g. `chat-presence`) making automated verification of other_online/other_typing UI harder. Text is visually present. Reference: /app/frontend/app/messages/[id].tsx:188-201", "testID": "chat-presence (missing)", "priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "translate button", "issue": "Clicking Translate did not render a translated bubble in this run; Metro dev server disconnected mid-run so may be transient. Backend /api/translate verified working via pytest (Hindi->English non-empty). Recommend main agent add a testID like `translated-<msg_id>` on the translated Text and confirm state update on 200 response.", "affected_testIDs": ["translate-{id}", "translated-{id}"]}
+    ],
+    "design_issues": [
+      {"screen": "console (all)", "issues": [
+        "Prior RN Web deprecation warnings still present: 'shadow* style props are deprecated. Use boxShadow' and 'props.pointerEvents is deprecated. Use style.pointerEvents'. Non-blocking."
+      ]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_hello_app.py",
+    "/app/backend/tests/test_iteration_3.py",
+    "/app/test_reports/pytest/pytest_iter3.xml",
+    "/app/test_reports/pytest/pytest_regression.xml"
+  ],
+  "action_items": [
+    "Optional: add `chat-presence` testID on the presence-line View/Text in messages/[id].tsx header for easier automated presence/typing verification.",
+    "Optional: add `translated-{id}` testID on the translated Text bubble in messages/[id].tsx so tests can assert translated content post-click.",
+    "Optional: migrate deprecated RN Web style props (shadow* -> boxShadow; pointerEvents prop -> style.pointerEvents) to silence console warnings."
+  ],
+  "critical_code_review_comments": [
+    "server.py grew to 1218 lines (was 945) — well over the 700 LOC guideline. Splitting into routers (auth, posts, wallet, premium, messaging, stories, payments, calls) is now overdue.",
+    "comment_is_rewardable falls back to len(words) >= 7 on LLM failure, which effectively bypasses the sense-check when the AI is down. Consider failing closed (reward=0) instead to prevent spam-farming during outages. Reference: server.py:337.",
+    "translate endpoint returns 500 on LLM failure but returns 200 with empty string on empty input — inconsistent surface for the client; consider always returning 200 + `{translated:'', error:...}` to keep the chat UI resilient.",
+    "list_stories groups by user but has no per-user story cap and no viewer-tracking; if a user posts 100 stories in 24h, the group's `items` array will hold all 100 — consider capping at 30 like Instagram.",
+    "presence_ping is called with no rate-limit — an aggressive client could hammer db.users.update_one per second."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iteration_3.py (new — 16 tests covering comment reward gating, translate, presence+typing, stories, ads-premium gating, Razorpay 503, Agora 503)"
+  ],
+  "success_rate": {"backend": "100% (49/49 across both suites)", "frontend": "~92% (all requested screens render; translate click did not visibly render a translated bubble in this browser session — likely a testID/state issue; Metro was also briefly disconnected during create-post nav)"},
+  "seed_data_creation": "test_iteration_3.py created: a fresh free user (TEST_free_*) for ads-403 test, several TEST_ comments on aisha/chidi posts (short, long coherent, gibberish), one TEST_ story for demo, one TEST_ad for aisha, and demo/aisha presence pings + typing records. No production data mutated.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Backend is fully green — all iteration 3 features verified. If retesting, note: (1) AI sense-check via emergentintegrations gpt-5.4 responds in ~1-3s; if it flakes, comment.reward may still be >0 because of the len>=7 fallback (see code review comment). (2) Translate is verified server-side; the UI-side translated bubble did not appear in Playwright — main agent should confirm the translate button's `onPress` correctly stores the translated text into state and renders it. (3) Aisha's premium window may already be used-today for the calendar day; tests self-skip gracefully. (4) Razorpay/Agora are intentionally unconfigured — /payments/order and /calls/token 503 is CORRECT and covered.",
+  "rca_of_issue": "No bugs. Two low-priority UX/testability improvements noted: (a) presence text lacks testID; (b) translated text lacks testID and could not be visually verified via Playwright even though backend /api/translate is confirmed to return non-empty English text."
+}

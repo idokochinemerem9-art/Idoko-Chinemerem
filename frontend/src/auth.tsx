@@ -11,6 +11,10 @@ export type User = {
   name: string;
   bio: string;
   avatar_path: string | null;
+  location?: string;
+  website?: string;
+  is_private?: boolean;
+  language?: string;
   country: "India" | "Nigeria";
   currency: "INR" | "NGN";
   followers_count: number;

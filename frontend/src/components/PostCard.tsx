@@ -3,14 +3,16 @@ import { Image } from "expo-image";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
-import { ChatCircle, DotsThree, Heart, PaperPlaneTilt, SealCheck } from "phosphor-react-native";
+import { ChatCircle, DotsThree, Heart, MusicNotes, PaperPlaneTilt, SealCheck } from "phosphor-react-native";
 import { useState } from "react";
-import { Platform, Pressable, Share, Text, View } from "react-native";
+import { Platform, Pressable, Text, View } from "react-native";
 
 import { apiFetch, mediaUrl } from "@/src/api";
+import { filterColor } from "@/src/filters";
 import { Avatar } from "@/src/components/Avatar";
 import { FeedVideo } from "@/src/components/FeedVideo";
 import { useToast } from "@/src/components/Toast";
+import { shareContent } from "@/src/share";
 import { compact, timeAgo } from "@/src/format";
 import { makeStyles, radius, spacing, useTheme } from "@/src/theme";
 
@@ -24,6 +26,9 @@ export type Post = {
   created_at: string;
   liked_by_me: boolean;
   is_ad?: boolean;
+  music?: { title: string; artist: string; artwork?: string; preview_url?: string } | null;
+  overlay_text?: string | null;
+  filter?: string | null;
   author: { id: string; username: string; name: string; avatar_path: string | null; is_premium: boolean } | null;
 };
 
@@ -63,11 +68,11 @@ export function PostCard({ post, active = false }: { post: Post; active?: boolea
   };
 
   const onShare = async () => {
-    try {
-      await Share.share({ message: `${post.author?.name ?? "Someone"} on Hello: ${post.caption || "Check this out!"}` });
-    } catch {
-      // ignore
-    }
+    const res = await shareContent(
+      `${post.author?.name ?? "Someone"} on Hello: ${post.caption || "Check this out!"}`,
+      `hello://post/${post.id}`,
+    );
+    if (res === "copied") toast.show("Link copied to clipboard", "success");
   };
 
   const goProfile = () => post.author && router.push(`/user/${post.author.id}`);
@@ -91,7 +96,7 @@ export function PostCard({ post, active = false }: { post: Post; active?: boolea
 
       <View style={styles.mediaWrap}>
         {post.media_type === "video" ? (
-          <FeedVideo uri={uri} active={active} style={styles.media} />
+          <FeedVideo uri={uri} active={active} style={styles.media} musicUrl={post.music?.preview_url} />
         ) : (
           <Pressable onPress={onLike}>
             {uri ? (
@@ -102,6 +107,18 @@ export function PostCard({ post, active = false }: { post: Post; active?: boolea
           </Pressable>
         )}
         <LinearGradient colors={["transparent", "rgba(9,9,11,0.35)"]} style={styles.scrim} pointerEvents="none" />
+        {filterColor(post.filter) ? <View pointerEvents="none" style={[styles.filterTint, { backgroundColor: filterColor(post.filter)! }]} /> : null}
+        {post.overlay_text ? (
+          <View pointerEvents="none" style={styles.overlayTextWrap}>
+            <Text style={styles.overlayText}>{post.overlay_text}</Text>
+          </View>
+        ) : null}
+        {post.music ? (
+          <View style={styles.musicPill} pointerEvents="none" testID={`music-pill-${post.id}`}>
+            <MusicNotes size={13} weight="fill" color={colors.onSurface} />
+            <Text style={styles.musicPillText} numberOfLines={1}>{post.music.title} · {post.music.artist}</Text>
+          </View>
+        ) : null}
       </View>
 
       <View style={styles.actions}>
@@ -146,6 +163,11 @@ const useStyles = makeStyles((colors) => ({
   media: { width: "100%", aspectRatio: 4 / 5 },
   mediaFallback: { backgroundColor: colors.surfaceTertiary },
   scrim: { position: "absolute", left: 0, right: 0, bottom: 0, height: 80 },
+  filterTint: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 },
+  overlayTextWrap: { position: "absolute", left: 0, right: 0, top: "42%", alignItems: "center", paddingHorizontal: spacing.lg },
+  overlayText: { color: "#FFFFFF", fontSize: 24, fontWeight: "900", textAlign: "center", textShadowColor: "rgba(0,0,0,0.6)", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 6 },
+  musicPill: { position: "absolute", left: spacing.md, bottom: spacing.md, flexDirection: "row", alignItems: "center", gap: 6, maxWidth: "70%", backgroundColor: "rgba(9,9,11,0.6)", paddingHorizontal: spacing.md, paddingVertical: 6, borderRadius: radius.pill },
+  musicPillText: { color: colors.onSurface, fontSize: 12, fontWeight: "600", flexShrink: 1 },
   actions: { flexDirection: "row", alignItems: "center", gap: spacing.xl, paddingHorizontal: spacing.lg, paddingTop: spacing.md },
   actionBtn: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
   actionCount: { color: colors.onSurface, fontSize: 14, fontWeight: "600" },

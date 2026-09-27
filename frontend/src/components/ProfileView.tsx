@@ -1,13 +1,12 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
-import * as ImagePicker from "expo-image-picker";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
-import { ChatCircle, Crown, Heart, PencilSimple, Play, SealCheck, SignOut, Trophy } from "phosphor-react-native";
+import { ChatCircle, Crown, Gear, Heart, LinkSimple, MapPin, PencilSimple, Play, SealCheck, SignOut, Trophy } from "phosphor-react-native";
 import { ActivityIndicator, FlatList, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { apiFetch, mediaUrl, uploadFile } from "@/src/api";
+import { apiFetch, mediaUrl } from "@/src/api";
 import { Avatar } from "@/src/components/Avatar";
 import { useToast } from "@/src/components/Toast";
 import { useAuth } from "@/src/auth";
@@ -17,6 +16,7 @@ import type { Post } from "@/src/components/PostCard";
 
 type ProfileData = {
   id: string; username: string; name: string; bio: string; avatar_path: string | null;
+  location: string; website: string;
   currency: string; followers_count: number; following_count: number; posts_count: number;
   is_premium: boolean; wallet_balance: number; monetization_eligible: boolean;
   is_following: boolean; is_me: boolean; posts: Post[];
@@ -30,8 +30,7 @@ export function ProfileView({ userId }: { userId: string }) {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const toast = useToast();
-  const { logout, refreshUser } = useAuth();
-  const queryClient = useQueryClient();
+  const { logout } = useAuth();
 
   const { data, isLoading, refetch, isRefetching } = useQuery({
     queryKey: ["profile", userId],
@@ -50,20 +49,7 @@ export function ProfileView({ userId }: { userId: string }) {
     }
   };
 
-  const onEditAvatar = async () => {
-    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.7, allowsEditing: true, aspect: [1, 1] });
-    if (res.canceled || !res.assets[0]) return;
-    try {
-      const path = await uploadFile(res.assets[0].uri, "avatar.jpg", "image/jpeg");
-      await apiFetch("/auth/me", { method: "PATCH", body: JSON.stringify({ avatar_path: path }) });
-      toast.show("Profile photo updated", "success");
-      refreshUser();
-      queryClient.invalidateQueries({ queryKey: ["profile", userId] });
-      refetch();
-    } catch (e: any) {
-      toast.show(e?.message ?? "Upload failed", "error");
-    }
-  };
+  const onEditProfile = () => router.push("/edit-profile");
 
   const onLogout = async () => {
     await logout();
@@ -79,8 +65,13 @@ export function ProfileView({ userId }: { userId: string }) {
   const header = (
     <View>
       <LinearGradient colors={[colors.brandTertiary, colors.surface]} style={styles.cover} />
+      {data.is_me ? (
+        <Pressable testID="open-settings" onPress={() => router.push("/settings")} style={[styles.gearBtn, { top: insets.top + spacing.sm }]} hitSlop={8}>
+          <Gear size={22} color={colors.onSurface} weight="fill" />
+        </Pressable>
+      ) : null}
       <View style={styles.headerContent}>
-        <Pressable onPress={data.is_me ? onEditAvatar : undefined} testID="profile-avatar">
+        <Pressable onPress={data.is_me ? onEditProfile : undefined} testID="profile-avatar">
           <Avatar path={data.avatar_path} name={data.name} size={88} />
           {data.is_me ? <View style={styles.editAvatarBadge}><PencilSimple size={13} weight="bold" color={colors.onBrandPrimary} /></View> : null}
         </Pressable>
@@ -91,17 +82,27 @@ export function ProfileView({ userId }: { userId: string }) {
         </View>
         <Text style={styles.handle}>@{data.username}</Text>
         {data.bio ? <Text style={styles.bio}>{data.bio}</Text> : null}
+        {(data.location || data.website) ? (
+          <View style={styles.metaRow}>
+            {data.location ? <View style={styles.metaItem}><MapPin size={13} color={colors.muted} weight="fill" /><Text style={styles.metaText}>{data.location}</Text></View> : null}
+            {data.website ? <View style={styles.metaItem}><LinkSimple size={13} color={colors.brandSecondary} /><Text style={[styles.metaText, { color: colors.brandSecondary }]} numberOfLines={1}>{data.website}</Text></View> : null}
+          </View>
+        ) : null}
 
         <View style={styles.stats}>
           <View style={styles.stat}><Text style={styles.statNum}>{compact(data.posts_count)}</Text><Text style={styles.statLabel}>Posts</Text></View>
           <View style={styles.statDivider} />
-          <View style={styles.stat}><Text style={styles.statNum}>{compact(data.followers_count)}</Text><Text style={styles.statLabel}>Followers</Text></View>
+          <Pressable style={styles.stat} testID="stat-followers" onPress={() => router.push(`/connections/${data.id}?type=followers`)}><Text style={styles.statNum}>{compact(data.followers_count)}</Text><Text style={styles.statLabel}>Followers</Text></Pressable>
           <View style={styles.statDivider} />
-          <View style={styles.stat}><Text style={styles.statNum}>{compact(data.following_count)}</Text><Text style={styles.statLabel}>Following</Text></View>
+          <Pressable style={styles.stat} testID="stat-following" onPress={() => router.push(`/connections/${data.id}?type=following`)}><Text style={styles.statNum}>{compact(data.following_count)}</Text><Text style={styles.statLabel}>Following</Text></Pressable>
         </View>
 
         {data.is_me ? (
           <>
+            <Pressable testID="edit-profile-button" onPress={onEditProfile} style={[styles.pillBtn, styles.pillGhost, styles.editProfileBtn]}>
+              <PencilSimple size={18} color={colors.onSurface} />
+              <Text style={styles.pillGhostText}>Edit Profile</Text>
+            </Pressable>
             <View style={styles.actionRow}>
               <Pressable testID="profile-premium-button" onPress={() => router.push("/premium")} style={[styles.pillBtn, styles.pillPrimary]}>
                 <Crown size={18} weight="fill" color={colors.onBrandPrimary} />
@@ -179,6 +180,11 @@ const useStyles = makeStyles((colors) => ({
   root: { flex: 1, backgroundColor: colors.surface },
   center: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.surface },
   cover: { height: 90, opacity: 0.6 },
+  gearBtn: { position: "absolute", right: spacing.lg, width: 40, height: 40, borderRadius: 20, backgroundColor: "rgba(9,9,11,0.5)", alignItems: "center", justifyContent: "center" },
+  metaRow: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: spacing.md, marginTop: spacing.sm },
+  metaItem: { flexDirection: "row", alignItems: "center", gap: 4, maxWidth: 200 },
+  metaText: { color: colors.muted, fontSize: 13 },
+  editProfileBtn: { alignSelf: "stretch", marginTop: spacing.lg },
   headerContent: { paddingHorizontal: spacing.lg, marginTop: -44, alignItems: "center" },
   editAvatarBadge: { position: "absolute", right: -2, bottom: -2, width: 26, height: 26, borderRadius: 13, backgroundColor: colors.brandPrimary, alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: colors.surface },
   nameRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: spacing.md },

@@ -9,6 +9,8 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { ErrorBoundary } from "@/src/components/error-boundary";
 import { ToastProvider } from "@/src/components/Toast";
+import { AssistantProvider } from "@/src/assistant";
+import { AssistantSheet } from "@/src/components/AssistantSheet";
 import { AuthProvider } from "@/src/auth";
 import { queryClient } from "@/src/query-client";
 
@@ -24,6 +26,7 @@ export default function RootLayout() {
               <BottomSheetModalProvider>
                 <AuthProvider>
                   <ToastProvider>
+                    <AssistantProvider>
                     <View style={{ flex: 1, backgroundColor: "#09090B" }}>
                       <StatusBar style="light" />
                       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: "#09090B" } }}>
@@ -35,8 +38,13 @@ export default function RootLayout() {
                         <Stack.Screen name="withdraw" options={{ presentation: "modal" }} />
                         <Stack.Screen name="marketplace" options={{ presentation: "modal" }} />
                         <Stack.Screen name="partner" options={{ presentation: "modal" }} />
+                        <Stack.Screen name="settings" />
+                        <Stack.Screen name="edit-profile" options={{ presentation: "modal" }} />
+                        <Stack.Screen name="connections/[userId]" />
                       </Stack>
+                      <AssistantSheet />
                     </View>
+                    </AssistantProvider>
                   </ToastProvider>
                 </AuthProvider>
               </BottomSheetModalProvider>

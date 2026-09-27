@@ -47,6 +47,23 @@ export function mediaUrl(path?: string | null): string | undefined {
   return `${BASE}/api/files/${path}${t}`;
 }
 
+// Upload a recorded audio clip for speech-to-text; returns the transcript.
+export async function transcribeAudio(uri: string): Promise<string> {
+  const form = new FormData();
+  if (Platform.OS === "web") {
+    const blob = await (await fetch(uri)).blob();
+    form.append("file", blob, "audio.webm");
+  } else {
+    form.append("file", { uri, name: "audio.m4a", type: "audio/m4a" } as any);
+  }
+  const headers: Record<string, string> = {};
+  if (authToken) headers.Authorization = `Bearer ${authToken}`;
+  const res = await fetch(`${BASE}/api/assistant/stt`, { method: "POST", headers, body: form as any });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(body?.detail ?? "Transcription failed", res.status);
+  return body.text as string;
+}
+
 // Upload a local file (image/video) picked from the device. Returns storage path.
 export async function uploadFile(uri: string, name = "upload.jpg", type = "image/jpeg"): Promise<string> {
   const form = new FormData();

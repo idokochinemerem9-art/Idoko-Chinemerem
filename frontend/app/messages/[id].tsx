@@ -4,8 +4,8 @@ import * as Haptics from "expo-haptics";
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { CaretLeft, ImageSquare, Microphone, PaperPlaneRight, Stop } from "phosphor-react-native";
-import { useState } from "react";
+import { CaretLeft, ImageSquare, Microphone, PaperPlaneRight, Phone, Stop, Translate, VideoCamera } from "phosphor-react-native";
+import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, Linking, Platform, Pressable, Text, TextInput, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -19,6 +19,7 @@ import { makeStyles, radius, spacing, useTheme } from "@/src/theme";
 
 type Message = { id: string; text: string; media_path: string | null; media_type: string | null; sender_id: string; created_at: string; reactions: Record<string, number>; my_reaction: string | null };
 type Other = { id: string; username: string; name: string; avatar_path: string | null } | null;
+type MessagesResponse = { messages: Message[]; other: Other; other_online: boolean; other_typing: boolean; other_last_seen: string | null };
 
 const EMOJIS = ["❤️", "😂", "👍", "🔥", "😮", "😢"];
 
@@ -36,15 +37,57 @@ export default function Chat() {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [reactingId, setReactingId] = useState<string | null>(null);
+  const [translations, setTranslations] = useState<Record<string, string>>({});
+  const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const recState = useAudioRecorderState(recorder);
 
   const { data, isLoading } = useQuery({
     queryKey: ["messages", otherId],
-    queryFn: async () => apiFetch<{ messages: Message[]; other: Other }>(`/conversations/${otherId}/messages`),
-    refetchInterval: 4000,
+    queryFn: async () => apiFetch<MessagesResponse>(`/conversations/${otherId}/messages`),
+    refetchInterval: 3000,
   });
+
+  // Presence heartbeat while this screen is open.
+  useEffect(() => {
+    apiFetch("/presence/ping", { method: "POST" }).catch(() => {});
+    const t = setInterval(() => apiFetch("/presence/ping", { method: "POST" }).catch(() => {}), 20000);
+    return () => clearInterval(t);
+  }, []);
+
+  const onChangeText = (t: string) => {
+    setText(t);
+    if (typingTimer.current) return;
+    apiFetch(`/conversations/${otherId}/typing`, { method: "POST" }).catch(() => {});
+    typingTimer.current = setTimeout(() => { typingTimer.current = null; }, 3000);
+  };
+
+  const translateMsg = async (m: Message) => {
+    if (translations[m.id]) {
+      setTranslations((prev) => { const n = { ...prev }; delete n[m.id]; return n; });
+      return;
+    }
+    try {
+      const res = await apiFetch<{ translated: string }>("/translate", { method: "POST", body: JSON.stringify({ text: m.text, target: "English" }) });
+      setTranslations((prev) => ({ ...prev, [m.id]: res.translated }));
+    } catch (e: any) {
+      toast.show(e?.message ?? "Translate failed", "error");
+    }
+  };
+
+  const startCall = async (mode: "audio" | "video") => {
+    try {
+      const cfg = await apiFetch<{ enabled: boolean }>("/calls/config");
+      if (!cfg.enabled) {
+        toast.show("Calling is being set up — needs Agora keys + a device build", "info");
+        return;
+      }
+      toast.show(`Starting ${mode} call…`, "info");
+    } catch {
+      toast.show("Calls unavailable", "error");
+    }
+  };
 
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: ["messages", otherId] });
@@ -144,10 +187,18 @@ export default function Chat() {
       <View style={[styles.header, { paddingTop: insets.top + spacing.sm }]}>
         <Pressable testID="back-button" onPress={() => router.back()} hitSlop={8}><CaretLeft size={24} weight="bold" color={colors.onSurface} /></Pressable>
         <Pressable style={styles.headerUser} onPress={() => other && router.push(`/user/${other.id}`)}>
-          <Avatar path={other?.avatar_path} name={other?.name} size={34} />
-          <Text style={styles.headerName}>{other?.name ?? "Chat"}</Text>
+          <Avatar path={other?.avatar_path} name={other?.name} size={36} />
+          <View>
+            <Text style={styles.headerName}>{other?.name ?? "Chat"}</Text>
+            <Text style={styles.headerStatus} testID="chat-presence">
+              {data?.other_typing ? "typing…" : data?.other_online ? "online" : data?.other_last_seen ? "offline" : ""}
+            </Text>
+          </View>
         </Pressable>
-        <View style={{ width: 24 }} />
+        <View style={styles.callBtns}>
+          <Pressable testID="voice-call-button" onPress={() => startCall("audio")} hitSlop={8}><Phone size={22} color={colors.onSurface} /></Pressable>
+          <Pressable testID="video-call-button" onPress={() => startCall("video")} hitSlop={8}><VideoCamera size={22} color={colors.onSurface} /></Pressable>
+        </View>
       </View>
 
       {isLoading ? (
@@ -188,6 +239,22 @@ export default function Chat() {
                   </View>
                 ) : null}
 
+                {!item.media_type && item.text ? (
+                  <View style={[styles.translateRow, { justifyContent: mine ? "flex-end" : "flex-start" }]}>
+                    <Pressable testID={`translate-${item.id}`} onPress={() => translateMsg(item)} style={styles.translateBtn} hitSlop={6}>
+                      <Translate size={13} color={colors.muted} />
+                      <Text style={styles.translateBtnText}>{translations[item.id] ? "Hide translation" : "Translate"}</Text>
+                    </Pressable>
+                  </View>
+                ) : null}
+                {translations[item.id] ? (
+                  <View style={[styles.bubbleRow, { justifyContent: mine ? "flex-end" : "flex-start" }]}>
+                    <View testID={`translated-${item.id}`} style={[styles.bubble, styles.translatedBubble]}>
+                      <Text style={styles.translatedText}>{translations[item.id]}</Text>
+                    </View>
+                  </View>
+                ) : null}
+
                 {reactingId === item.id ? (
                   <View style={[styles.emojiBar, { justifyContent: mine ? "flex-end" : "flex-start" }]}>
                     {EMOJIS.map((e) => (
@@ -216,7 +283,7 @@ export default function Chat() {
         ) : (
           <>
             <Pressable testID="attach-photo-button" onPress={attachPhoto} hitSlop={8} style={styles.iconBtn}><ImageSquare size={24} color={colors.muted} /></Pressable>
-            <TextInput testID="message-input" value={text} onChangeText={setText} placeholder="Message…" placeholderTextColor={colors.muted} style={styles.input} />
+            <TextInput testID="message-input" value={text} onChangeText={onChangeText} placeholder="Message…" placeholderTextColor={colors.muted} style={styles.input} />
             {text.trim() ? (
               <Pressable testID="send-message-button" onPress={sendText} disabled={sending} style={[styles.sendBtn, sending && { opacity: 0.5 }]}>
                 <PaperPlaneRight size={20} weight="fill" color={colors.onBrandPrimary} />
@@ -236,8 +303,10 @@ export default function Chat() {
 const useStyles = makeStyles((colors) => ({
   root: { flex: 1, backgroundColor: colors.surface },
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: spacing.lg, paddingBottom: spacing.md, borderBottomWidth: 1, borderBottomColor: colors.divider },
-  headerUser: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  headerUser: { flexDirection: "row", alignItems: "center", gap: spacing.sm, flex: 1 },
   headerName: { color: colors.onSurface, fontSize: 16, fontWeight: "700" },
+  headerStatus: { color: colors.brandSecondary, fontSize: 12, fontWeight: "600" },
+  callBtns: { flexDirection: "row", alignItems: "center", gap: spacing.lg },
   center: { flex: 1, alignItems: "center", justifyContent: "center" },
   bubbleRow: { flexDirection: "row" },
   bubble: { maxWidth: "78%", paddingHorizontal: spacing.lg, paddingVertical: spacing.md, borderRadius: radius.lg },
@@ -249,6 +318,11 @@ const useStyles = makeStyles((colors) => ({
   reactionsRow: { flexDirection: "row", gap: spacing.xs, marginTop: -spacing.sm, paddingHorizontal: spacing.xs },
   reactionChip: { backgroundColor: colors.surfaceTertiary, borderRadius: radius.pill, paddingHorizontal: spacing.sm, paddingVertical: 2, borderWidth: 1, borderColor: colors.border },
   reactionText: { fontSize: 12, color: colors.onSurface },
+  translateRow: { flexDirection: "row", marginTop: 2, paddingHorizontal: spacing.xs },
+  translateBtn: { flexDirection: "row", alignItems: "center", gap: 4, paddingVertical: 2 },
+  translateBtnText: { color: colors.muted, fontSize: 11, fontWeight: "600" },
+  translatedBubble: { backgroundColor: colors.surfaceTertiary, borderWidth: 1, borderColor: colors.border, marginTop: 4 },
+  translatedText: { color: colors.onSurfaceSecondary, fontSize: 14, fontStyle: "italic", lineHeight: 20 },
   emojiBar: { flexDirection: "row", gap: spacing.xs, marginTop: spacing.xs, backgroundColor: colors.surfaceSecondary, alignSelf: "flex-start", borderRadius: radius.pill, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs, borderWidth: 1, borderColor: colors.border },
   emojiBtn: { padding: spacing.xs },
   emoji: { fontSize: 22 },

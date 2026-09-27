@@ -31,30 +31,41 @@ Design: modern glassy dark UI, floating tabs, premium feel.
 
 ## Implemented (2026-06)
 - [x] Auth: register/login/me/patch (country→currency, avatar upload)
-- [x] Feed: infinite scroll, chips (For You/Trending/Fresh), like/comment/share, pull-to-refresh
+- [x] Feed: infinite scroll, chips, like/comment/share, pull-to-refresh
 - [x] Smart feed: MongoDB aggregation boosts followed users + liked-authors (deterministic pagination)
-- [x] Video posts: create-post supports photo OR video (≤60s); feed autoplay (muted, viewport-aware) via expo-video; profile grid play badge; video in post detail
-- [x] Create post (image/video upload) with daily-limit + reward
+- [x] Video posts: photo OR video (≤60s); feed autoplay; profile play badge; in-app CAMERA capture (photo/video); MUSIC search (iTunes previews) attachable to videos + plays in feed with a music pill
+- [x] Video editor: filters (tint presets), text overlay on media, native trim (allowsEditing) — filter+overlay render in feed via PostCard
+- [x] Profile editing (name/photo/bio/location/website via PATCH /auth/me); Followers/Following page (/connections); Settings page (private account, app language, AI assistant controls)
+- [x] Media re-seed after fork: fork rotated object-storage key so all pre-fork media 404'd — fix_media.py re-uploaded every post/story/avatar
+- [x] AI voice assistant "Hey": conversational app-aware chat (gpt-5.4) + navigation routing, OpenAI TTS reply (male=onyx/female=nova, toggle on/off), Whisper STT voice input; global FAB + sheet
+- [x] Story Highlights (24h): stories bar on feed + full-screen auto-advancing viewer + add-story
 - [x] Post detail + comments (keyboard-aware)
-- [x] Profiles (self + others), follow/unfollow, posts grid, monetization progress to 10k
-- [x] Wallet: balance hero, transactions, withdraw flow (min/max)
-- [x] Premium: paywall with UPI/OPay details, subscribe, 10-hour window + live countdown
-- [x] AI Camera Roast (GPT-5.4 vision, selfie → playful roast, share)
-- [x] Search (users + posts) + search history
-- [x] Rich private messaging: text, photo/video attachments, voice notes (expo-audio), emoji reactions (POST /api/messages/{id}/react)
-- [x] Find Partner (premium-gated swipe interested/skip, mutual match)
-- [x] Marketplace/Ads (list + post ad)
-- [x] Branded bubbly-H red app icon + splash + animated Hello boot screen
-- [x] Seeded demo content (3 premium creators + demo user + 1 video)
-- [x] Backend tested 33/33 pytest; frontend flows verified
+- [x] Comment rewards gated: 7+ words AND AI sense-check (GPT-5.4), fail-closed on AI error
+- [x] Profiles, follow/unfollow, posts grid, monetization progress to 10k
+- [x] Wallet: balance, transactions, withdraw (min/max)
+- [x] Premium: paywall (UPI/OPay) + 10-hour window + live countdown; Razorpay button when keys present
+- [x] AI Camera Roast (GPT-5.4 vision)
+- [x] Search + history
+- [x] Rich chat: text, photo/video, voice notes, emoji reactions, PRESENCE (online/last-seen) + TYPING, tap-to-TRANSLATE (GPT-5.4)
+- [x] Find Partner (premium-gated matching)
+- [x] Marketplace/Ads — now REQUIRE active premium to post
+- [x] Working share button (native share + web clipboard fallback)
+- [x] Payments: Razorpay backend-verified endpoints (/payments/order|verify|webhook) — premium activates ONLY on backend verification (keys pending)
+- [x] Calls: Agora RTC token endpoint (/calls/token) — voice/video wiring (keys + native build pending)
+- [x] Branded bubbly-H red icon + splash + animated Hello boot screen
+- [x] Backend tested 49/49 pytest; frontend E2E verified
+
+## Pending user input / native build
+- Razorpay keys: RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET (test mode from Razorpay Dashboard) → enables real backend-verified premium/ads. NGN needs international payments enabled on the account.
+- Agora keys: AGORA_APP_ID, AGORA_APP_CERTIFICATE (Agora Console) → enables 1-to-1 voice/video calls. Calls + voice notes + camera only run on a real device build, not Expo Go/web.
+- E2E encryption (full, device-managed keys) — DEFERRED to a dedicated iteration (tweetnacl keypairs per device; note it conflicts with server-side translate, so translate would move client-side).
 
 ## Backlog / next (P1/P2)
-- P1: Auto Payments — real gateway (Razorpay/Stripe/PayPal) to auto-verify premium & ad payments (NEEDS user's gateway choice + API keys)
-- P1: Recommendation/learning depth for feed & partner suggestions
-- P2: Advertising packages (duration/placement/reach/impressions); ad analytics
-- P2: Creator monetization payout flow after 10k followers
-- P2: Push notifications (requires deploy + native build + google-services.json)
-- Cleanup: RN-web deprecation warnings (props.pointerEvents, shadow* props); split server.py into routers
+- P1: Wire Razorpay frontend once keys added; Agora CallScreen (native) + ringing via push/websocket
+- P1: Full E2E message encryption
+- P2: Ad packages (duration/placement/reach), analytics; creator payout after 10k
+- P2: Push notifications (deploy + native build + google-services.json)
+- Cleanup: split server.py (1200+ LOC) into routers; RN-web deprecation warnings
 
 ## Test credentials
 demo@hello.app / secret123 (India). aisha@/chidi@/maya@hello.app / secret123 (premium creators).
