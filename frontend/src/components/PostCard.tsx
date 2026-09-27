@@ -31,6 +31,8 @@ export type Post = {
   overlay_text?: string | null;
   filter?: string | null;
   crop?: string | null;
+  trim_start?: number | null;
+  trim_end?: number | null;
   author: { id: string; username: string; name: string; avatar_path: string | null; is_premium: boolean } | null;
 };
 
@@ -97,7 +99,7 @@ export function PostCard({ post, active = false }: { post: Post; active?: boolea
 
       <View style={styles.mediaWrap}>
         {post.media_type === "video" ? (
-          <FeedVideo uri={uri} active={active} style={[styles.media, post.crop ? { aspectRatio: cropRatio(post.crop) } : null]} musicUrl={post.music?.preview_url} />
+          <FeedVideo uri={uri} active={active} style={[styles.media, post.crop ? { aspectRatio: cropRatio(post.crop) } : null]} musicUrl={post.music?.preview_url} trimStart={post.trim_start} trimEnd={post.trim_end} />
         ) : (
           <Pressable onPress={onLike}>
             {uri ? (

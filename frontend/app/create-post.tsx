@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
 import { useVideoPlayer, VideoView } from "expo-video";
+import Slider from "@react-native-community/slider";
 import { useRouter } from "expo-router";
 import { Camera, ImageSquare, MusicNotes, VideoCamera, X } from "phosphor-react-native";
 import { useEffect, useState } from "react";
@@ -15,6 +16,13 @@ import { PrimaryButton } from "@/src/components/PrimaryButton";
 import { useToast } from "@/src/components/Toast";
 import { useAuth } from "@/src/auth";
 import { makeStyles, radius, spacing, useTheme } from "@/src/theme";
+
+function fmt(s: number) {
+  const sec = Math.max(0, Math.round(s));
+  const m = Math.floor(sec / 60);
+  const r = sec % 60;
+  return `${m}:${r.toString().padStart(2, "0")}`;
+}
 
 export default function CreatePost() {
   const styles = useStyles();
@@ -37,6 +45,9 @@ export default function CreatePost() {
   const [filter, setFilter] = useState<string>("none");
   const [overlayText, setOverlayText] = useState("");
   const [crop, setCrop] = useState<string>("portrait");
+  const [duration, setDuration] = useState(0);
+  const [trimStart, setTrimStart] = useState(0);
+  const [trimEnd, setTrimEnd] = useState(0);
 
   const searchMusic = async () => {
     if (!musicQuery.trim()) return;
@@ -52,14 +63,38 @@ export default function CreatePost() {
   };
 
   const previewPlayer = useVideoPlayer(kind === "video" && uri ? uri : "", (p) => {
-    p.loop = true;
+    p.loop = false;
     p.muted = true;
   });
+  // Reset trim whenever a new clip is chosen.
+  useEffect(() => { setDuration(0); setTrimStart(0); setTrimEnd(0); }, [uri]);
   useEffect(() => {
-    if (kind === "video" && uri) {
-      try { previewPlayer.play(); } catch { /* released */ }
-    }
+    if (kind !== "video" || !uri) return;
+    try { previewPlayer.play(); } catch { /* released */ }
+    const poll = setInterval(() => {
+      try {
+        const d = previewPlayer.duration;
+        if (d && d > 0) {
+          setDuration(d);
+          setTrimEnd((e) => (e > 0 ? e : d));
+          clearInterval(poll);
+        }
+      } catch { /* not ready */ }
+    }, 300);
+    return () => clearInterval(poll);
   }, [uri, kind, previewPlayer]);
+  // Loop the preview within the kept (trimmed) range.
+  useEffect(() => {
+    if (kind !== "video" || !uri || duration <= 0) return;
+    const t = setInterval(() => {
+      try {
+        const end = trimEnd > 0 ? trimEnd : duration;
+        const cur = previewPlayer.currentTime;
+        if (cur >= end - 0.1 || cur < trimStart - 0.1) previewPlayer.currentTime = trimStart;
+      } catch { /* released */ }
+    }, 250);
+    return () => clearInterval(t);
+  }, [kind, uri, duration, trimStart, trimEnd, previewPlayer]);
 
   const pick = async () => {
     const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images", "videos"], quality: 0.75, videoMaxDuration: 60, allowsEditing: true });
@@ -106,7 +141,8 @@ export default function CreatePost() {
     try {
       const isVideo = kind === "video";
       const path = await uploadFile(uri, isVideo ? "post.mp4" : "post.jpg", isVideo ? "video/mp4" : "image/jpeg");
-      const res = await apiFetch<{ reward: number }>("/posts", { method: "POST", body: JSON.stringify({ media_path: path, media_type: kind, caption, music: kind === "video" ? music ?? undefined : undefined, overlay_text: overlayText.trim() || undefined, filter: filter !== "none" ? filter : undefined, crop: kind === "video" ? crop : undefined }) });
+      const trimmed = kind === "video" && duration > 0 && (trimStart > 0.05 || (trimEnd > 0 && trimEnd < duration - 0.05));
+      const res = await apiFetch<{ reward: number }>("/posts", { method: "POST", body: JSON.stringify({ media_path: path, media_type: kind, caption, music: kind === "video" ? music ?? undefined : undefined, overlay_text: overlayText.trim() || undefined, filter: filter !== "none" ? filter : undefined, crop: kind === "video" ? crop : undefined, trim_start: trimmed ? trimStart : undefined, trim_end: trimmed ? (trimEnd || duration) : undefined }) });
       queryClient.invalidateQueries({ queryKey: ["feed"] });
       queryClient.invalidateQueries({ queryKey: ["wallet"] });
       queryClient.invalidateQueries({ queryKey: ["profile"] });
@@ -183,6 +219,33 @@ export default function CreatePost() {
           <>
             {kind === "video" ? (
               <>
+                {duration > 0 ? (
+                  <>
+                    <Text style={styles.label}>Trim — keep {fmt(trimStart)}–{fmt(trimEnd || duration)} ({fmt((trimEnd || duration) - trimStart)})</Text>
+                    <Text style={styles.trimSub}>Start · {fmt(trimStart)}</Text>
+                    <Slider
+                      testID="trim-start-slider"
+                      minimumValue={0}
+                      maximumValue={duration}
+                      value={trimStart}
+                      onValueChange={(v) => setTrimStart(Math.min(v, (trimEnd || duration) - 0.5))}
+                      minimumTrackTintColor={colors.brandPrimary}
+                      maximumTrackTintColor={colors.border}
+                      thumbTintColor={colors.brandPrimary}
+                    />
+                    <Text style={styles.trimSub}>End · {fmt(trimEnd || duration)}</Text>
+                    <Slider
+                      testID="trim-end-slider"
+                      minimumValue={0}
+                      maximumValue={duration}
+                      value={trimEnd || duration}
+                      onValueChange={(v) => setTrimEnd(Math.max(v, trimStart + 0.5))}
+                      minimumTrackTintColor={colors.brandPrimary}
+                      maximumTrackTintColor={colors.border}
+                      thumbTintColor={colors.brandPrimary}
+                    />
+                  </>
+                ) : null}
                 <Text style={styles.label}>Crop</Text>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.sm, paddingVertical: 2 }}>
                   {CROPS.map((c) => (
@@ -289,6 +352,7 @@ const useStyles = makeStyles((colors) => ({
   filterSwatch: { width: 16, height: 16, borderRadius: 8, backgroundColor: colors.surfaceTertiary },
   filterSwatchNone: { borderWidth: 1, borderColor: colors.muted, backgroundColor: "transparent" },
   overlayInput: { marginTop: spacing.md, backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: spacing.lg, paddingVertical: spacing.md, color: colors.onSurface, fontSize: 15 },
+  trimSub: { color: colors.muted, fontSize: 12, marginTop: spacing.xs },
   videoTagText: { color: colors.onSurface, fontSize: 10, fontWeight: "800", letterSpacing: 1 },
   label: { color: colors.onSurfaceTertiary, fontSize: 13, fontWeight: "600", marginTop: spacing.lg, marginBottom: spacing.sm },
   sourceRow: { flexDirection: "row", gap: spacing.md, marginTop: spacing.md },

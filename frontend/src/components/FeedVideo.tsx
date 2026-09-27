@@ -1,20 +1,37 @@
 import { useAudioPlayer } from "expo-audio";
 import { useVideoPlayer, VideoView } from "expo-video";
 import { SpeakerSimpleHigh, SpeakerSimpleSlash } from "phosphor-react-native";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, StyleProp, View, ViewStyle } from "react-native";
 
 import { makeStyles, radius, spacing } from "@/src/theme";
 
 // Feed video: autoplays muted + looping while the card is the active viewport item.
 // If a music preview URL is attached, the track plays instead of the video's own audio.
-export function FeedVideo({ uri, active, style, musicUrl }: { uri?: string; active: boolean; style?: StyleProp<ViewStyle>; musicUrl?: string }) {
+// If trimStart/trimEnd are set, only that section plays (loops within the kept range).
+export function FeedVideo({
+  uri,
+  active,
+  style,
+  musicUrl,
+  trimStart,
+  trimEnd,
+}: {
+  uri?: string;
+  active: boolean;
+  style?: StyleProp<ViewStyle>;
+  musicUrl?: string;
+  trimStart?: number | null;
+  trimEnd?: number | null;
+}) {
   const styles = useStyles();
   const [muted, setMuted] = useState(true);
   const hasMusic = !!musicUrl;
+  const hasTrim = trimStart != null && trimEnd != null && trimEnd > trimStart;
+  const loopTimer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const player = useVideoPlayer(uri ?? "", (p) => {
-    p.loop = true;
+    p.loop = !hasTrim;
     p.muted = true;
   });
 
@@ -22,8 +39,14 @@ export function FeedVideo({ uri, active, style, musicUrl }: { uri?: string; acti
 
   useEffect(() => {
     try {
-      if (active) player.play();
-      else player.pause();
+      if (active) {
+        if (hasTrim) {
+          try { player.currentTime = trimStart!; } catch { /* not ready */ }
+        }
+        player.play();
+      } else {
+        player.pause();
+      }
     } catch {
       // released during navigation
     }
@@ -36,7 +59,24 @@ export function FeedVideo({ uri, active, style, musicUrl }: { uri?: string; acti
         // released
       }
     }
-  }, [active, player, music, hasMusic, muted]);
+  }, [active, player, music, hasMusic, muted, hasTrim, trimStart]);
+
+  // Manual loop within the trimmed range.
+  useEffect(() => {
+    if (loopTimer.current) { clearInterval(loopTimer.current); loopTimer.current = null; }
+    if (!hasTrim || !active) return;
+    loopTimer.current = setInterval(() => {
+      try {
+        const t = player.currentTime;
+        if (t >= trimEnd! - 0.1 || t < trimStart! - 0.1) player.currentTime = trimStart!;
+      } catch {
+        // released
+      }
+    }, 250);
+    return () => {
+      if (loopTimer.current) { clearInterval(loopTimer.current); loopTimer.current = null; }
+    };
+  }, [hasTrim, active, player, trimStart, trimEnd]);
 
   const toggleMute = () => {
     const next = !muted;

@@ -151,6 +151,8 @@ class PostIn(BaseModel):
     overlay_text: Optional[str] = None
     filter: Optional[str] = None
     crop: Optional[str] = None
+    trim_start: Optional[float] = None
+    trim_end: Optional[float] = None
 
 
 class CommentIn(BaseModel):
@@ -469,6 +471,8 @@ async def serialize_post(p: dict, viewer_id: str) -> dict:
         "overlay_text": p.get("overlay_text"),
         "filter": p.get("filter"),
         "crop": p.get("crop"),
+        "trim_start": p.get("trim_start"),
+        "trim_end": p.get("trim_end"),
         "author": {
             "id": author["_id"],
             "username": author.get("username"),
@@ -492,6 +496,8 @@ async def create_post(data: PostIn, user: dict = Depends(get_current_user)):
         "overlay_text": (data.overlay_text or "").strip()[:120] or None,
         "filter": data.filter or None,
         "crop": data.crop if data.media_type == "video" else None,
+        "trim_start": data.trim_start if data.media_type == "video" else None,
+        "trim_end": data.trim_end if data.media_type == "video" else None,
         "likes_count": 0,
         "comments_count": 0,
         "views_count": 0,
