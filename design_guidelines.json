@@ -1,0 +1,165 @@
+{
+  "app_name": "Hello App",
+  "personality": "6 Glass / Luxe",
+  "personality_one_liner": "A cinematic, premium social experience blending deep obsidian surfaces with vibrant ruby accents and frosted glass depth.",
+  "color": {
+    "surface": "#09090B",
+    "onSurface": "#FFFFFF",
+    "surfaceSecondary": "#18181B",
+    "onSurfaceSecondary": "#FAFAFA",
+    "surfaceTertiary": "#27272A",
+    "onSurfaceTertiary": "#F4F4F5",
+    "surfaceInverse": "#FFFFFF",
+    "onSurfaceInverse": "#09090B",
+    "brand": "#E11D48",
+    "onBrand": "#FFFFFF",
+    "brandPrimary": "#BE123C",
+    "onBrandPrimary": "#FFFFFF",
+    "brandSecondary": "#F43F5E",
+    "onBrandSecondary": "#FFFFFF",
+    "brandTertiary": "#4C0519",
+    "onBrandTertiary": "#FFE4E6",
+    "success": "#059669",
+    "onSuccess": "#FFFFFF",
+    "warning": "#D97706",
+    "onWarning": "#FFFFFF",
+    "error": "#DC2626",
+    "onError": "#FFFFFF",
+    "info": "#0D9488",
+    "onInfo": "#FFFFFF",
+    "border": "#3F3F46",
+    "borderStrong": "#52525B",
+    "divider": "#27272A",
+    "muted": "#A1A1AA"
+  },
+  "typography": {
+    "displayFontFamily": "Fraunces",
+    "textFontFamily": "Geist",
+    "scale": {
+      "sm": 12,
+      "base": 14,
+      "lg": 16,
+      "xl": 20,
+      "2xl": 24
+    }
+  },
+  "spacing": {
+    "rule": "Generous spacing. Avoid density unless absolutely necessary. Rely on md/lg for internal card margins, and xl/2xl for section breathing room.",
+    "xs": 4,
+    "sm": 8,
+    "md": 12,
+    "lg": 16,
+    "xl": 24,
+    "2xl": 32,
+    "3xl": 48
+  },
+  "radius_tokens": {
+    "sm": 6,
+    "md": 12,
+    "lg": 20,
+    "pill": 999
+  },
+  "shadow_tier": "0",
+  "navigation": "bottom_tabs",
+  "icon_set": "Phosphor",
+  "glassmorphism": {
+    "enabled": true,
+    "do's": [
+      "Use glass for the floating bottom tab bar, full-screen video overlays, and premium countdown sheets.",
+      "Pair blur with a translucent tinted base (≥75% of surface opacity in dark mode) underneath the content to ensure text readability.",
+      "Apply glass effects to floating action buttons and pinned category filters."
+    ],
+    "dont's": [
+      "Never blur body text regions, form fields, or standard feed list items.",
+      "Do not rely solely on blur without a darkened base tint behind text.",
+      "Avoid stacking more than two glass surfaces on top of one another."
+    ]
+  },
+  "platform_libraries": {
+    "glass": {
+      "ios": "expo-glass-effect",
+      "android": "expo-blur",
+      "low_end_android_fallback": "solid surfaceSecondary"
+    },
+    "image": "expo-image",
+    "blur": "expo-blur",
+    "bottom_sheet": "@gorhom/bottom-sheet",
+    "animation": "react-native-reanimated",
+    "gesture": "react-native-gesture-handler"
+  },
+  "screens": [
+    {
+      "name": "Feed",
+      "purpose": "Immersive, infinite-scrolling social video/photo feed.",
+      "states": {
+        "loading": "Dark blurred skeleton over subtle pulsing brandTertiary shapes.",
+        "empty": "Cinematic illustration of an empty stage with a primary CTA to discover creators.",
+        "error": "Elegant text prompting retry, overlaying a dim frosted glass card."
+      },
+      "layout": "Full-screen vertical swiping feed. Content extends behind safe areas. Right sidebar for interaction icons (like, comment, share, roast). Bottom-left anchored overlay for username, caption, and audio. Floating glass tab bar above the home indicator."
+    },
+    {
+      "name": "Wallet",
+      "purpose": "A premium financial dashboard displaying rewards balance and transactions.",
+      "states": {
+        "loading": "Subtle shimmering text elements on balance areas.",
+        "empty": "A luxurious floating card outline suggesting unearned rewards.",
+        "error": "Error toast with a retry button over the balance card."
+      },
+      "layout": "Hero section features a large, glowing ruby balance atop a dark glass liquid wave background. Below, a frosted glass card contains quick actions (Withdraw, Convert). The bottom half is a scrollable transaction list using high-contrast typography."
+    },
+    {
+      "name": "Premium",
+      "purpose": "Paywall and active countdown timer for the 10-hour premium activity window.",
+      "states": {
+        "loading": "Centered spinner over a dark frosted background.",
+        "empty": "Not applicable - static paywall or active timer state.",
+        "error": "Retry connection button centered."
+      },
+      "layout": "Full-screen overlay using heavy glassmorphism over a cinematic neon portrait or abstract backdrop. The countdown timer uses oversized display digits (Fraunces). Primary CTA is sticky at the bottom."
+    },
+    {
+      "name": "AI Roast",
+      "purpose": "Camera interface for selfies with an AI-generated comedic roast overlay.",
+      "states": {
+        "loading": "Camera viewfinder with a centered scanning reticle.",
+        "empty": "Waiting for user to capture.",
+        "error": "Camera permission prompt or API error retry."
+      },
+      "layout": "Full-bleed camera view. Floating bottom controls. Post-capture, the roast text appears on a frosted glass sheet sliding up from the bottom."
+    }
+  ],
+  "images": {
+    "feed_placeholder_1": {
+      "url": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2Njl8MHwxfHNlYXJjaHwzfHxjaW5lbWF0aWMlMjBwb3J0cmFpdCUyMG5lb24lMjBsaWdodGluZ3xlbnwwfHx8fDE3OTA0OTI5NDN8MA&ixlib=rb-4.1.0&q=85",
+      "alt": "Cinematic portrait in neon lighting for feed"
+    },
+    "feed_placeholder_2": {
+      "url": "https://images.unsplash.com/photo-1725288453683-3d3a6ec420ec?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2Njl8MHwxfHNlYXJjaHwyfHxjaW5lbWF0aWMlMjBwb3J0cmFpdCUyMG5lb24lMjBsaWdodGluZ3xlbnwwfHx8fDE3OTA0OTI5NDN8MA&ixlib=rb-4.1.0&q=85",
+      "alt": "Portrait of woman in cinematic lighting"
+    },
+    "wallet_hero_bg": {
+      "url": "https://images.unsplash.com/photo-1710438399422-2fca27686bcd?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NTYxODh8MHwxfHNlYXJjaHwyfHxhYnN0cmFjdCUyMGRhcmslMjBnbGFzcyUyMGxpcXVpZCUyMHdhdmVzJTIwYmFja2dyb3VuZHxlbnwwfHx8fDE3OTA0OTI5NDN8MA&ixlib=rb-4.1.0&q=85",
+      "alt": "Abstract dark glass liquid waves"
+    },
+    "premium_card_art": {
+      "url": "https://images.unsplash.com/photo-1690321607902-2799a1e8eaaa?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDQ2NDN8MHwxfHNlYXJjaHwxfHxwcmVtaXVtJTIwbHV4dXJ5JTIwY3JlZGl0JTIwY2FyZCUyMGZsb2F0aW5nJTIwZGFyayUyMGJhY2tncm91bmR8ZW58MHx8fHwxNzkwNDkyOTQzfDA&ixlib=rb-4.1.0&q=85",
+      "alt": "Premium luxury floating card background"
+    }
+  },
+  "haptics": {
+    "tab_press": "light",
+    "button_primary": "medium",
+    "like_post": "heavy",
+    "wallet_refresh": "light",
+    "premium_timer_tick": "soft"
+  },
+  "instructions_to_main_agent": [
+    "Strictly adhere to the Glass / Luxe DARK personality. No default blue or purple colors - use the specified Ruby Red (#E11D48) as the sole accent against the deep obsidian surfaces.",
+    "Implement the infinite feed with full viewport height. The video or image must sit behind a top-down gradient scrim (transparent to >75% surfaceInverse) to ensure text legibility at the bottom.",
+    "For the bottom tab bar, use a floating layout (not anchored flush to the bottom edge) with expo-blur, leaving safe-area margin below it.",
+    "The wallet and premium screens must look expensive. Use high-contrast Geist text on dark frosted cards. The Premium countdown timer should use large Fraunces display typography.",
+    "All floating UI elements over the feed (like, comment, profile icons on the right) should have drop shadows or subtle dark blur backdrops to stand out from the video content.",
+    "For interactions like the AI Roast, trigger haptic feedback on capture and when the roast text appears on the glass sheet."
+  ]
+}
