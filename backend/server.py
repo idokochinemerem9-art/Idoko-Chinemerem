@@ -150,6 +150,7 @@ class PostIn(BaseModel):
     music: Optional[Music] = None
     overlay_text: Optional[str] = None
     filter: Optional[str] = None
+    crop: Optional[str] = None
 
 
 class CommentIn(BaseModel):
@@ -460,12 +461,14 @@ async def serialize_post(p: dict, viewer_id: str) -> dict:
         "caption": p.get("caption", ""),
         "likes_count": p.get("likes_count", 0),
         "comments_count": p.get("comments_count", 0),
+        "views_count": p.get("views_count", 0),
         "created_at": p.get("created_at"),
         "liked_by_me": liked,
         "is_ad": p.get("is_ad", False),
         "music": p.get("music"),
         "overlay_text": p.get("overlay_text"),
         "filter": p.get("filter"),
+        "crop": p.get("crop"),
         "author": {
             "id": author["_id"],
             "username": author.get("username"),
@@ -488,8 +491,10 @@ async def create_post(data: PostIn, user: dict = Depends(get_current_user)):
         "music": data.music.dict() if (data.music and data.media_type == "video") else None,
         "overlay_text": (data.overlay_text or "").strip()[:120] or None,
         "filter": data.filter or None,
+        "crop": data.crop if data.media_type == "video" else None,
         "likes_count": 0,
         "comments_count": 0,
+        "views_count": 0,
         "is_ad": False,
         "deleted_at": None,
         "created_at": now_utc().isoformat(),
@@ -503,10 +508,14 @@ async def create_post(data: PostIn, user: dict = Depends(get_current_user)):
 
 
 @api.get("/posts")
-async def list_posts(skip: int = 0, limit: int = 10, user: dict = Depends(get_current_user)):
-    # Smart feed: boost people you follow and creators whose posts you've liked.
+async def list_posts(skip: int = 0, limit: int = 10, scope: str = "for_you", user: dict = Depends(get_current_user)):
     follows = await db.follows.find({"follower_id": user["_id"]}).to_list(length=2000)
     followed_ids = [f["following_id"] for f in follows]
+    if scope == "following":
+        # Following feed: only posts from people the user follows, newest first.
+        posts = await db.posts.find({"deleted_at": None, "user_id": {"$in": followed_ids}}).sort("created_at", -1).skip(skip).limit(limit).to_list(length=limit)
+        return {"posts": [await serialize_post(p, user["_id"]) for p in posts], "skip": skip, "limit": limit}
+    # Smart feed: boost people you follow and creators whose posts you've liked.
     my_likes = await db.likes.find({"user_id": user["_id"]}).limit(500).to_list(length=500)
     liked_post_ids = [l["post_id"] for l in my_likes]
     liked_author_ids = []
@@ -533,6 +542,17 @@ async def get_post(post_id: str, user: dict = Depends(get_current_user)):
     if not p:
         raise HTTPException(404, "Post not found")
     return await serialize_post(p, user["_id"])
+
+
+@api.post("/posts/{post_id}/view")
+async def view_post(post_id: str, user: dict = Depends(get_current_user)):
+    p = await db.posts.find_one({"_id": post_id, "deleted_at": None})
+    if not p:
+        raise HTTPException(404, "Post not found")
+    if p["user_id"] != user["_id"]:
+        await db.posts.update_one({"_id": post_id}, {"$inc": {"views_count": 1}})
+        return {"ok": True, "views_count": p.get("views_count", 0) + 1}
+    return {"ok": True, "views_count": p.get("views_count", 0)}
 
 
 @api.delete("/posts/{post_id}")
@@ -1349,7 +1369,10 @@ ASSISTANT_SYSTEM = (
     "Free users get 1 post, 15 likes and 15 comments a day; Premium unlocks more and rewards land in the wallet. "
     "If the user clearly wants to open a screen, append a final line exactly like ROUTE:/path using one of: "
     "/(tabs)/index, /(tabs)/wallet, /(tabs)/roast, /(tabs)/profile, /create-post, /search, /marketplace, "
-    "/partner, /premium, /settings, /edit-profile, /messages. Only add ROUTE when navigation is intended."
+    "/partner, /premium, /settings, /edit-profile, /messages. Use ROUTE:/create-post when the user wants to post. "
+    "To open a direct chat with a specific person, instead append a final line CHAT:username (their @handle, no @). "
+    "To run a search for people or posts, append a final line SEARCH:the query. "
+    "Only append ONE directive (ROUTE, CHAT, or SEARCH) and only when the user intends that action."
 )
 
 VALID_ROUTES = {
@@ -1371,13 +1394,32 @@ async def assistant_chat(data: AssistantIn, user: dict = Depends(get_current_use
         logger.error(f"assistant chat failed: {e}")
         raise HTTPException(500, "Assistant is unavailable right now")
     route = None
+    action = None
     if "ROUTE:" in text:
         head, _, tail = text.partition("ROUTE:")
         text = head.strip()
         candidate = tail.strip().split()[0].strip() if tail.strip() else ""
         if candidate in VALID_ROUTES:
             route = candidate
-    return {"reply": text or "Sure!", "route": route}
+    elif "CHAT:" in text:
+        head, _, tail = text.partition("CHAT:")
+        text = head.strip()
+        uname = tail.strip().split()[0].strip().lstrip("@") if tail.strip() else ""
+        if uname:
+            target = await db.users.find_one({"username": {"$regex": f"^{re.escape(uname)}$", "$options": "i"}})
+            if target and target["_id"] != user["_id"]:
+                action = {"type": "open_chat", "user_id": target["_id"], "username": target.get("username"), "name": target.get("name")}
+                if not text:
+                    text = f"Opening your chat with {target.get('name')}."
+    elif "SEARCH:" in text:
+        head, _, tail = text.partition("SEARCH:")
+        text = head.strip()
+        q = tail.strip()
+        if q:
+            action = {"type": "search", "query": q}
+            if not text:
+                text = f"Searching for \"{q}\"."
+    return {"reply": text or "Sure!", "route": route, "action": action}
 
 
 @api.post("/assistant/tts")

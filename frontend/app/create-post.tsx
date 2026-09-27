@@ -10,7 +10,7 @@ import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { apiFetch, uploadFile } from "@/src/api";
-import { FILTERS, filterColor } from "@/src/filters";
+import { FILTERS, filterColor, CROPS, cropRatio } from "@/src/filters";
 import { PrimaryButton } from "@/src/components/PrimaryButton";
 import { useToast } from "@/src/components/Toast";
 import { useAuth } from "@/src/auth";
@@ -36,6 +36,7 @@ export default function CreatePost() {
   const [musicLoading, setMusicLoading] = useState(false);
   const [filter, setFilter] = useState<string>("none");
   const [overlayText, setOverlayText] = useState("");
+  const [crop, setCrop] = useState<string>("portrait");
 
   const searchMusic = async () => {
     if (!musicQuery.trim()) return;
@@ -105,7 +106,7 @@ export default function CreatePost() {
     try {
       const isVideo = kind === "video";
       const path = await uploadFile(uri, isVideo ? "post.mp4" : "post.jpg", isVideo ? "video/mp4" : "image/jpeg");
-      const res = await apiFetch<{ reward: number }>("/posts", { method: "POST", body: JSON.stringify({ media_path: path, media_type: kind, caption, music: kind === "video" ? music ?? undefined : undefined, overlay_text: overlayText.trim() || undefined, filter: filter !== "none" ? filter : undefined }) });
+      const res = await apiFetch<{ reward: number }>("/posts", { method: "POST", body: JSON.stringify({ media_path: path, media_type: kind, caption, music: kind === "video" ? music ?? undefined : undefined, overlay_text: overlayText.trim() || undefined, filter: filter !== "none" ? filter : undefined, crop: kind === "video" ? crop : undefined }) });
       queryClient.invalidateQueries({ queryKey: ["feed"] });
       queryClient.invalidateQueries({ queryKey: ["wallet"] });
       queryClient.invalidateQueries({ queryKey: ["profile"] });
@@ -128,7 +129,7 @@ export default function CreatePost() {
       </View>
 
       <KeyboardAwareScrollView contentContainerStyle={{ padding: spacing.lg, paddingBottom: insets.bottom + spacing.xl }} bottomOffset={20} showsVerticalScrollIndicator={false}>
-        <Pressable onPress={pick} style={styles.picker} testID="post-image-picker">
+        <Pressable onPress={pick} style={[styles.picker, kind === "video" && uri ? { aspectRatio: cropRatio(crop) } : null]} testID="post-image-picker">
           {uri ? (
             kind === "video" ? (
               <VideoView player={previewPlayer} style={styles.pickerImg} contentFit="cover" nativeControls={false} />
@@ -180,6 +181,18 @@ export default function CreatePost() {
 
         {uri ? (
           <>
+            {kind === "video" ? (
+              <>
+                <Text style={styles.label}>Crop</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.sm, paddingVertical: 2 }}>
+                  {CROPS.map((c) => (
+                    <Pressable key={c.id} testID={`crop-${c.id}`} onPress={() => setCrop(c.id)} style={[styles.filterChip, crop === c.id && styles.filterChipActive]}>
+                      <Text style={[styles.filterChipText, crop === c.id && styles.filterChipTextActive]}>{c.label}</Text>
+                    </Pressable>
+                  ))}
+                </ScrollView>
+              </>
+            ) : null}
             <Text style={styles.label}>Effects & Filters</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.sm, paddingVertical: 2 }}>
               {FILTERS.map((f) => (

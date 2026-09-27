@@ -34,7 +34,7 @@ Design: modern glassy dark UI, floating tabs, premium feel.
 - [x] Feed: infinite scroll, chips, like/comment/share, pull-to-refresh
 - [x] Smart feed: MongoDB aggregation boosts followed users + liked-authors (deterministic pagination)
 - [x] Video posts: photo OR video (≤60s); feed autoplay; profile play badge; in-app CAMERA capture (photo/video); MUSIC search (iTunes previews) attachable to videos + plays in feed with a music pill
-- [x] Video editor: filters (tint presets), text overlay on media, native trim (allowsEditing) — filter+overlay render in feed via PostCard
+- [x] Video editor: filters (tint presets), text overlay on media, native trim (allowsEditing), aspect-ratio CROP frames (4:5 / 1:1 / 9:16 reel / 16:9 — video cover-fills the chosen frame) — filter+overlay+crop render in feed via PostCard
 - [x] Profile editing (name/photo/bio/location/website via PATCH /auth/me); Followers/Following page (/connections); Settings page (private account, app language, AI assistant controls)
 - [x] Media re-seed after fork: fork rotated object-storage key so all pre-fork media 404'd — fix_media.py re-uploaded every post/story/avatar
 - [x] AI voice assistant "Hey": conversational app-aware chat (gpt-5.4) + navigation routing, OpenAI TTS reply (male=onyx/female=nova, toggle on/off), Whisper STT voice input (works on web + device); global FAB + sheet

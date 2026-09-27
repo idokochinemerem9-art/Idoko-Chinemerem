@@ -59,7 +59,7 @@ export function AssistantSheet() {
     setSending(true);
     scrollEnd();
     try {
-      const res = await apiFetch<{ reply: string; route: string | null }>("/assistant/chat", {
+      const res = await apiFetch<{ reply: string; route: string | null; action: { type: string; user_id?: string; query?: string } | null }>("/assistant/chat", {
         method: "POST",
         body: JSON.stringify({ message: clean, history }),
       });
@@ -75,8 +75,13 @@ export function AssistantSheet() {
           if (url) speak(url);
         } catch { /* voice optional */ }
       }
-      if (res.route) {
-        setTimeout(() => { hide(); router.push(res.route as any); }, voiceEnabled ? 700 : 250);
+      const navigate = () => {
+        if (res.action?.type === "open_chat" && res.action.user_id) { hide(); router.push(`/messages/${res.action.user_id}` as any); }
+        else if (res.action?.type === "search" && res.action.query) { hide(); router.push(`/search?q=${encodeURIComponent(res.action.query)}` as any); }
+        else if (res.route) { hide(); router.push(res.route as any); }
+      };
+      if (res.route || res.action) {
+        setTimeout(navigate, voiceEnabled ? 700 : 250);
       }
     } catch (e: any) {
       toast.show(e?.message ?? "Assistant error", "error");

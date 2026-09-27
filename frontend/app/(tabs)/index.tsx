@@ -12,7 +12,7 @@ import { StoriesBar } from "@/src/components/StoriesBar";
 import { makeStyles, radius, spacing, useTheme } from "@/src/theme";
 
 const PAGE = 8;
-const CHIPS = ["For You", "Trending", "Fresh"] as const;
+const CHIPS = ["For You", "Following", "Trending", "Fresh"] as const;
 
 export default function Feed() {
   const styles = useStyles();
@@ -20,10 +20,11 @@ export default function Feed() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const [chip, setChip] = useState<(typeof CHIPS)[number]>("For You");
+  const scope = chip === "Following" ? "following" : "for_you";
 
   const query = useInfiniteQuery({
-    queryKey: ["feed"],
-    queryFn: async ({ pageParam = 0 }) => apiFetch<{ posts: Post[] }>(`/posts?skip=${pageParam}&limit=${PAGE}`),
+    queryKey: ["feed", scope],
+    queryFn: async ({ pageParam = 0 }) => apiFetch<{ posts: Post[] }>(`/posts?skip=${pageParam}&limit=${PAGE}&scope=${scope}`),
     initialPageParam: 0,
     getNextPageParam: (lastPage, allPages) => (lastPage.posts.length < PAGE ? undefined : allPages.length * PAGE),
   });
@@ -31,15 +32,24 @@ export default function Feed() {
   const posts = useMemo(() => {
     const all = query.data?.pages.flatMap((p) => p.posts) ?? [];
     if (chip === "Trending") return [...all].sort((a, b) => b.likes_count - a.likes_count);
+    if (chip === "Fresh") return [...all].sort((a, b) => (b.created_at > a.created_at ? 1 : -1));
     return all;
   }, [query.data, chip]);
 
   const tabChrome = insets.bottom + 80;
 
   const [activeId, setActiveId] = useState<string | null>(null);
+  const viewedRef = useRef<Set<string>>(new Set());
   const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: ViewToken[] }) => {
     const first = viewableItems.find((v) => v.isViewable);
     if (first?.item) setActiveId((first.item as Post).id);
+    for (const v of viewableItems) {
+      if (!v.isViewable || !v.item) continue;
+      const id = (v.item as Post).id;
+      if (viewedRef.current.has(id)) continue;
+      viewedRef.current.add(id);
+      apiFetch(`/posts/${id}/view`, { method: "POST" }).catch(() => {});
+    }
   });
   const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 65 });
   const renderItem = useCallback(
@@ -95,10 +105,10 @@ export default function Feed() {
             <View style={styles.center}><ActivityIndicator color={colors.brand} size="large" /></View>
           ) : (
             <View style={styles.center}>
-              <Text style={styles.emptyTitle}>Your feed is empty</Text>
-              <Text style={styles.emptyText}>Be the first to post and start earning rewards.</Text>
-              <Pressable testID="empty-create-post" onPress={() => router.push("/create-post")} style={styles.emptyBtn}>
-                <Text style={styles.emptyBtnText}>Create a post</Text>
+              <Text style={styles.emptyTitle}>{chip === "Following" ? "Nothing here yet" : "Your feed is empty"}</Text>
+              <Text style={styles.emptyText}>{chip === "Following" ? "Follow people to see their latest posts here." : "Be the first to post and start earning rewards."}</Text>
+              <Pressable testID="empty-create-post" onPress={() => router.push(chip === "Following" ? "/search" : "/create-post")} style={styles.emptyBtn}>
+                <Text style={styles.emptyBtnText}>{chip === "Following" ? "Find people" : "Create a post"}</Text>
               </Pressable>
             </View>
           )

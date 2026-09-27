@@ -3,12 +3,12 @@ import { Image } from "expo-image";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
-import { ChatCircle, DotsThree, Heart, MusicNotes, PaperPlaneTilt, SealCheck } from "phosphor-react-native";
+import { ChatCircle, DotsThree, Eye, Heart, MusicNotes, PaperPlaneTilt, SealCheck } from "phosphor-react-native";
 import { useState } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
 
 import { apiFetch, mediaUrl } from "@/src/api";
-import { filterColor } from "@/src/filters";
+import { filterColor, cropRatio } from "@/src/filters";
 import { Avatar } from "@/src/components/Avatar";
 import { FeedVideo } from "@/src/components/FeedVideo";
 import { useToast } from "@/src/components/Toast";
@@ -23,12 +23,14 @@ export type Post = {
   caption: string;
   likes_count: number;
   comments_count: number;
+  views_count?: number;
   created_at: string;
   liked_by_me: boolean;
   is_ad?: boolean;
   music?: { title: string; artist: string; artwork?: string; preview_url?: string } | null;
   overlay_text?: string | null;
   filter?: string | null;
+  crop?: string | null;
   author: { id: string; username: string; name: string; avatar_path: string | null; is_premium: boolean } | null;
 };
 
@@ -95,7 +97,7 @@ export function PostCard({ post, active = false }: { post: Post; active?: boolea
 
       <View style={styles.mediaWrap}>
         {post.media_type === "video" ? (
-          <FeedVideo uri={uri} active={active} style={styles.media} musicUrl={post.music?.preview_url} />
+          <FeedVideo uri={uri} active={active} style={[styles.media, post.crop ? { aspectRatio: cropRatio(post.crop) } : null]} musicUrl={post.music?.preview_url} />
         ) : (
           <Pressable onPress={onLike}>
             {uri ? (
@@ -132,6 +134,10 @@ export function PostCard({ post, active = false }: { post: Post; active?: boolea
         <Pressable testID={`share-button-${post.id}`} onPress={onShare} style={styles.actionBtn} hitSlop={8}>
           <PaperPlaneTilt size={24} color={colors.onSurface} />
         </Pressable>
+        <View style={styles.viewsWrap} testID={`views-count-${post.id}`}>
+          <Eye size={22} color={colors.muted} />
+          <Text style={styles.viewsCount}>{compact(post.views_count ?? 0)}</Text>
+        </View>
       </View>
 
       {post.caption ? (
@@ -170,6 +176,8 @@ const useStyles = makeStyles((colors) => ({
   actions: { flexDirection: "row", alignItems: "center", gap: spacing.xl, paddingHorizontal: spacing.lg, paddingTop: spacing.md },
   actionBtn: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
   actionCount: { color: colors.onSurface, fontSize: 14, fontWeight: "600" },
+  viewsWrap: { flexDirection: "row", alignItems: "center", gap: spacing.xs, marginLeft: "auto" },
+  viewsCount: { color: colors.muted, fontSize: 14, fontWeight: "600" },
   caption: { color: colors.onSurface, fontSize: 14, lineHeight: 20, paddingHorizontal: spacing.lg, paddingTop: spacing.sm },
   captionName: { fontWeight: "700" },
   viewComments: { color: colors.muted, fontSize: 13, paddingHorizontal: spacing.lg, paddingTop: spacing.xs },

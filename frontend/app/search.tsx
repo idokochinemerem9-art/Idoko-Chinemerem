@@ -1,8 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { CaretLeft, ClockCounterClockwise, MagnifyingGlass } from "phosphor-react-native";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { FlatList, Pressable, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -23,6 +23,13 @@ export default function SearchScreen() {
 
   const [text, setText] = useState("");
   const [query, setQuery] = useState("");
+  const initialQ = useLocalSearchParams<{ q?: string }>().q;
+  useEffect(() => {
+    if (initialQ) {
+      setText(initialQ);
+      setQuery(initialQ.trim());
+    }
+  }, [initialQ]);
 
   const results = useQuery({
     queryKey: ["search", query],

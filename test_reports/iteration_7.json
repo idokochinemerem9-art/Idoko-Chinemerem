@@ -1,0 +1,47 @@
+{
+  "summary": "Iteration 7 (Following Feed + View Counts + Voice Commands) — Backend: 11/11 test_iteration_7 tests PASS. Following scope returns ONLY posts authored by aisha/chidi/maya (14 posts, newest-first, all usernames subset of demo's follows); for_you default returns broader authors; scope=default matches scope=for_you count; a brand-new user with 0 follows gets an empty following feed. views_count is present as int on every post and starts at 0; POST /api/posts/{id}/view increments by 1 for a non-author (verified across two calls: v0->v0+1 in response, GET reflects, second call v0+2) and does NOT increment for the author (aisha viewing own post: unchanged). Assistant chat returns action {type:'open_chat', user_id, username:'aisha'} for 'open my chat with aisha'; action {type:'search', query:contains 'travel'} for 'search for travel posts'; route='/(tabs)/wallet' with action=null for 'take me to my wallet'; and route=null+action=null with a non-empty reply for a plain factual question. Frontend Expo web (390x844, demo@hello.app) verified: all 4 feed chips present with testIDs feed-chip-For You/Following/Trending/Fresh; tapping 'Following' loads 8 post cards (chidi/aisha visible, matching seeded follows); each PostCard has a views-count element (testID views-count-<postId>) with an Eye icon and numeric text ('3' first shown, >=0 across cards); tapping back to 'For You' restores the smart feed with view-count elements still present. Assistant FAB opens the sheet; sending 'open my chat with aisha' via assistant-input+assistant-send navigates to /messages/3e16c… (Aisha Khan chat header). Sending 'search for travel' navigates to /search?q=travel and the search-input value is prefilled with 'travel'. Regression: iter6 suite passes 11/12 (only known pre-existing flake: TestPermanentLikes hit daily-like-cap after multiple iter runs — NOT a product bug; documented in iter6 rca).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "console (all)", "issues": [
+        "Pre-existing RN Web deprecation warnings persist: shadow* → boxShadow, textShadow* → textShadow, props.pointerEvents → style.pointerEvents. Non-blocking, tracked since iter 3.",
+        "Expo start warning: react-native-razorpay config plugin 'Unexpected token typeof' at app.config load (pre-existing; app still serves HTTP 200 and app boots — Razorpay is disabled server-side so the plugin is never exercised). Consider adding an app.plugin.js shim OR removing the plugin entry from app.json/expo.plugins until Razorpay is actually enabled."
+      ]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iteration_7.py",
+    "/app/test_reports/pytest/pytest_iter7.xml"
+  ],
+  "action_items": [
+    "Optional: server.py:1499 lines — the recommendation to split server.py into routers (auth/posts/premium/admin/assistant/feed/music) is still relevant.",
+    "Optional (cosmetic): the Razorpay expo config plugin still emits a PluginError at startup because the package's main entry uses TS ('typeof' syntax) and there is no app.plugin.js. Since Razorpay is disabled (no keys), consider removing 'react-native-razorpay' from expo.plugins in app.json until keys are wired up. No functional impact today.",
+    "The frontend Following feed empty state uses testID='empty-create-post' (label 'Find people'), which is confusingly named — consider empty-find-people for that specific branch. Cosmetic."
+  ],
+  "critical_code_review_comments": [
+    "server.py list_posts (lines 507-533): scope='following' correctly filters by user_id in followed_ids and sorts newest-first. scope='for_you' uses an aggregation with score based on followed+liked authors. Default scope='for_you' via param default. Clean.",
+    "server.py view_post (lines 544-552): correctly gates the $inc by author check. Returns {ok, views_count}. Note the returned views_count is a computed 'p.get(views_count,0)+1' rather than a re-read; this is race-tolerant enough for a single-user increment. GET reflects the persisted value.",
+    "server.py serialize_post (line 463): includes 'views_count': p.get('views_count', 0) so old posts without the field surface as 0.",
+    "server.py assistant_chat (lines 1381-1419): parses ROUTE:/CHAT:/SEARCH: sentinels from LLM output and returns {reply, route, action}. Validates route against VALID_ROUTES and looks up username case-insensitively via regex — good. Rejects self-DM ('target[_id] != user[_id]'). Reply defaults to 'Sure!' if empty.",
+    "AssistantSheet.tsx (lines 78-85): correctly handles action.type=='open_chat' -> router.push('/messages/{user_id}') and action.type=='search' -> router.push('/search?q=…'), and falls back to res.route otherwise. Hides sheet before navigating. Good.",
+    "app/(tabs)/index.tsx (lines 41-53): FlatList onViewableItemsChanged posts /posts/{id}/view exactly once per session per post (viewedRef dedup Set) — clean; no client-side loop risk.",
+    "PostCard.tsx (line 137-139): Eye + views_count render at the right end of the action row. Added testID='views-count-<postId>' during this test run so E2E can locate it.",
+    "search.tsx (lines 26-32): initial ?q param is applied on mount via useEffect and drives both text and query — assistant search navigation works because of this."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iteration_7.py (new — 11 tests: 4 following-feed, 3 view-counts, 4 assistant-commands)",
+    "/app/frontend/src/components/PostCard.tsx (added testID='views-count-<postId>' on the eye/views wrapper to make it queryable by tests; no visual/behavior change)"
+  ],
+  "success_rate": {
+    "backend": "11/11 (100%) iteration_7 on first run + 11/12 iter6 regression (known pre-existing daily-like-cap flake, not a product bug).",
+    "frontend": "5/5 requested E2E flows verified: (a) all 4 chip testIDs present, Following loads only followed-author posts, For You restores; (b) views-count-<postId> element rendered on every card with numeric text (>=0); (c) 'open my chat with aisha' -> /messages/{aisha_id}; (d) 'search for travel' -> /search?q=travel with input prefilled. AI assistant FAB + input + send all reachable."
+  },
+  "seed_data_creation": "test_iteration_7.py registered 1 throwaway user (test_iter7_*@hello.app) used to verify empty-following-feed for a zero-follow account. No premium requests, no likes, no posts were created. Additionally the E2E ran demo->view increments on aisha's posts (raised aisha's post views by ~2) — this is the intended product behavior, not test pollution.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "All 3 new features are working end-to-end. Contract for /assistant/chat: {reply:string(non-empty), route:string|null (validated against VALID_ROUTES), action:{type:'open_chat',user_id,username,name}|{type:'search',query}|null}. Frontend AssistantSheet acts on action.user_id/action.query BEFORE falling back to route. PostCard now has testID='views-count-<postId>' on the eye/views wrapper. Following feed for a zero-follow account returns []. iter6 TestPermanentLikes may still flake if demo hits the 15-like/day cap — use a fresh throwaway user or reset demo.likes_today if you re-run permanent-like tests.",
+  "rca_of_issue": "No product bugs found. Only pre-existing cosmetic items — RN Web deprecation warnings and the react-native-razorpay expo plugin start-time warning (harmless because razorpay is disabled server-side; app boots and serves HTTP 200)."
+}
