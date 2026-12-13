@@ -36,7 +36,9 @@ db = client[os.environ["DB_NAME"]]
 # ---------------------------------------------------------------------------
 # Auth helpers
 # ---------------------------------------------------------------------------
-JWT_SECRET = os.environ.get("JWT_SECRET", "dev-secret-change-me")
+JWT_SECRET = os.environ.get("JWT_SECRET")
+if not JWT_SECRET:
+    raise RuntimeError("JWT_SECRET environment variable is required")
 ALGORITHM = "HS256"
 JWT_EXPIRE_DAYS = 30
 password_hash = PasswordHash.recommended()
@@ -49,24 +51,24 @@ STORAGE_BASE = (os.environ.get("INTEGRATION_PROXY_URL") or "").strip() or "https
 STORAGE_URL = STORAGE_BASE.rstrip("/") + "/objstore/api/v1/storage"
 EMERGENT_KEY = os.environ.get("EMERGENT_LLM_KEY")
 APP_NAME = "hello-app"
-_storage_key = None
+
+
+def storage_key() -> str:
+    key = os.environ.get("EMERGENT_STORAGE_KEY")
+    if not key:
+        raise RuntimeError("EMERGENT_STORAGE_KEY is not set")
+    return key
 
 
 def init_storage():
-    global _storage_key
-    if _storage_key:
-        return _storage_key
-    resp = requests.post(f"{STORAGE_URL}/init", json={"emergent_key": EMERGENT_KEY}, timeout=30)
-    resp.raise_for_status()
-    _storage_key = resp.json()["storage_key"]
-    return _storage_key
+    # Back-compat shim: new storage uses the key directly as X-Storage-Key (no /init).
+    return storage_key()
 
 
 def put_object(path: str, data: bytes, content_type: str) -> dict:
-    key = init_storage()
     resp = requests.put(
         f"{STORAGE_URL}/objects/{path}",
-        headers={"X-Storage-Key": key, "Content-Type": content_type},
+        headers={"X-Storage-Key": storage_key(), "Content-Type": content_type},
         data=data,
         timeout=120,
     )
@@ -75,13 +77,7 @@ def put_object(path: str, data: bytes, content_type: str) -> dict:
 
 
 def get_object(path: str):
-    global _storage_key
-    key = init_storage()
-    resp = requests.get(f"{STORAGE_URL}/objects/{path}", headers={"X-Storage-Key": key}, timeout=60)
-    if resp.status_code == 503:
-        _storage_key = None
-        key = init_storage()
-        resp = requests.get(f"{STORAGE_URL}/objects/{path}", headers={"X-Storage-Key": key}, timeout=60)
+    resp = requests.get(f"{STORAGE_URL}/objects/{path}", headers={"X-Storage-Key": storage_key()}, timeout=60)
     resp.raise_for_status()
     return resp.content, resp.headers.get("Content-Type", "application/octet-stream")
 
@@ -420,6 +416,29 @@ async def update_me(data: ProfileUpdateIn, user: dict = Depends(get_current_user
         await db.users.update_one({"_id": user["_id"]}, {"$set": update})
     fresh = await db.users.find_one({"_id": user["_id"]})
     return {"user": public_user(fresh)}
+
+
+@api.delete("/auth/me")
+async def delete_account(user: dict = Depends(get_current_user)):
+    uid = user["_id"]
+    await db.posts.delete_many({"user_id": uid})
+    await db.likes.delete_many({"user_id": uid})
+    await db.comments.delete_many({"user_id": uid})
+    await db.follows.delete_many({"$or": [{"follower_id": uid}, {"following_id": uid}]})
+    await db.conversations.delete_many({"participants": uid})
+    await db.messages.delete_many({"sender_id": uid})
+    await db.stories.delete_many({"user_id": uid})
+    await db.ads.delete_many({"user_id": uid})
+    await db.payments.delete_many({"user_id": uid})
+    await db.search_history.delete_many({"user_id": uid})
+    await db.daily_usage.delete_many({"user_id": uid})
+    await db.transactions.delete_many({"user_id": uid})
+    await db.withdrawals.delete_many({"user_id": uid})
+    await db.matches.delete_many({"$or": [{"user_id": uid}, {"target_id": uid}]})
+    await db.partner_decisions.delete_many({"$or": [{"user_id": uid}, {"target_id": uid}]})
+    await db.roasts.delete_many({"user_id": uid})
+    await db.users.delete_one({"_id": uid})
+    return {"ok": True}
 
 
 # ---------------------------------------------------------------------------

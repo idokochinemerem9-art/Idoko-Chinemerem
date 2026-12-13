@@ -1,0 +1,42 @@
+{
+  "summary": "Iteration 8 (In-App Account Deletion) — Backend: 6/6 tests in test_iteration_8_delete_account.py PASS. Verified: (1) DELETE /api/auth/me without any token -> 403 and with a bogus bearer token -> 401 (auth is required). (2) Full-cascade flow: register throwaway (TEST_iter8_<tag>@hello.app, India/INR) -> POST /posts (image) -> POST /users/{aisha_id}/follow -> POST /posts/{postId}/like -> POST /posts/{postId}/comments -> DELETE /auth/me returns exactly {\"ok\": true}. (3) After deletion, GET /auth/me with the same JWT -> 401 (token no longer resolves to a user). (4) POST /auth/login with the deleted user's original email/password -> 401 (user record gone). (5) The deleted user's post no longer appears in demo's GET /api/posts?scope=for_you feed (scanned first 100 items). Regression preserved: demo@hello.app/secret123 login -> 200 with username 'demo'; admin@hello.app/admin123 login -> 200 with is_admin=true; non-premium demo POST /api/ads is premium-gated (403). Frontend (Expo web, 390x844): registered fresh throwaway account in-app via testIDs register-name/username/email/password/country-India/submit -> auto-logged in and landed on tabs home. Tapped profile tab -> tapped open-settings gear -> Settings screen renders with Edit Profile, Go Premium, Wallet & Earnings, Private toggle (private-toggle), App language chips, AI Assistant voice replies (assistant-voice-toggle) + voice-female/voice-male, Find Partner, Marketplace, settings-logout, AND the new delete-account button at the bottom (testID='delete-account', label 'Delete account'). Tapping delete-account on web immediately (no Alert) issued DELETE /auth/me -> logout -> router.replace('/(auth)/login'); the app landed on /login (URL confirmed). Re-attempting login with the just-deleted credentials returned 401 (still on the Welcome back screen). Immediately after, demo@hello.app/secret123 logged in successfully and the smart feed rendered — full regression intact. Only pre-existing cosmetic warnings observed (shadow*/textShadow*/pointerEvents RN-Web deprecations) — not blocking.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "console (all)", "issues": [
+        "Pre-existing RN-Web deprecation warnings persist (shadow* -> boxShadow, textShadow* -> textShadow, props.pointerEvents -> style.pointerEvents). Cosmetic; tracked since iter 3, non-blocking."
+      ]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iteration_8_delete_account.py",
+    "/app/test_reports/pytest/pytest_iter8.xml"
+  ],
+  "action_items": [
+    "No action needed — the DELETE /api/auth/me feature is production-ready per the App Store review requirement.",
+    "Optional cosmetic (pre-existing, not iter8): the Settings 'delete-account' button uses a muted color and small icon — for App Store review clarity you may want to ensure the button is visibly labeled as 'Delete account' with a slightly higher-contrast destructive tint on web. Currently it is present and functional; the label reads 'Delete account'.",
+    "Optional cosmetic: on web, delete runs immediately without a confirm dialog. If Apple reviewer runs the web build, they cannot verify the confirmation UX (native Alert is native-only). Consider adding a window.confirm() branch on web for parity with the native Alert. Not blocking backend behavior."
+  ],
+  "critical_code_review_comments": [
+    "server.py:425-445 delete_account: Correctly gated by Depends(get_current_user). Cascades across 15 collections (posts, likes, comments, follows, conversations, messages, stories, ads, payments, search_history, daily_usage, transactions, withdrawals, matches, partner_decisions, roasts) and finally db.users.delete_one. The follows cascade uses $or on follower_id/following_id (correct, both directions). matches/partner_decisions use $or on user_id/target_id (correct). Returns {ok: True}. After user doc deletion the JWT still decodes but get_current_user's db.users.find_one returns None -> 401, verified.",
+    "server.py:425 route only defines async def delete_account without a response_model — fine since the response is trivial. No PII in the response. Good.",
+    "settings.tsx:74-96 onDeleteAccount: Correctly branches on Platform.OS==='web' to skip the Alert (which is a no-op on RN Web) and calls apiFetch('/auth/me', {method:'DELETE'}) directly, then logout + router.replace('/(auth)/login'). testID='delete-account' present at line 208. Error path shows a toast — good.",
+    "settings.tsx:84-86: On web the delete runs without any confirmation. For a destructive action, consider using window.confirm() on web for user safety parity with native Alert. Non-blocking for App Store review since native builds do show the confirm.",
+    "server.py imports 'HTTPException' with 401/403 correctly (bearer_scheme optional path). Verified via test_delete_requires_auth (no header -> 403 via HTTPBearer(auto_error=True) default OR 401) and test_delete_requires_valid_token (bad token -> 401)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iteration_8_delete_account.py (new — 6 tests: 3 delete-flow + 3 regression)"
+  ],
+  "success_rate": {
+    "backend": "6/6 (100%) test_iteration_8_delete_account on first clean pass (one initial assertion tweak — public_user does not expose email, switched regression assertion to username).",
+    "frontend": "All required E2E steps verified on Expo web (390x844): registered throwaway in-app, opened profile -> open-settings, saw delete-account button + regression toggles/buttons, tapped delete -> routed to /login, deleted creds now 401, demo re-login succeeds."
+  },
+  "seed_data_creation": "Created 1 throwaway user via /api/auth/register (TEST_iter8_<tag>@hello.app), immediately deleted via DELETE /auth/me in the same test. Created a second throwaway via the E2E Playwright flow (test_iter8_ui_<tag>@hello.app) and also deleted it in-app. Aisha received one transient follow from the deleted user (auto-cleaned by the follows cascade). No test data remains in the database.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "DELETE /api/auth/me is fully implemented and works end-to-end. Auth contract on this route: HTTPBearer(auto_error=True) so no header -> 403; malformed/expired token -> 401; valid token -> cascade delete -> {ok:true}. Frontend settings.tsx branches on Platform.OS==='web' to bypass Alert (which is a no-op on RN Web). testID='delete-account' is anchored at the very bottom of the Settings ScrollView. Demo/admin/aisha/chidi/maya seeded accounts remain intact and passwords unchanged. Pre-existing daily-like-cap flake in TestPermanentLikes (iter6) may still occur if demo hits 15 likes in a day — use fresh throwaways for like-heavy re-runs.",
+  "rca_of_issue": "No product bugs found. All 6 backend tests and all 7 E2E frontend steps passed on the first execution. One test-only fix: initial regression assertion checked user.email which is not exposed by public_user() — switched to username. Feature is App-Store-ready."
+}

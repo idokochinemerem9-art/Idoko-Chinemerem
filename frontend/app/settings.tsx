@@ -12,10 +12,11 @@ import {
   SignOut,
   Sparkle,
   SpeakerHigh,
+  Trash,
   Wallet,
 } from "phosphor-react-native";
 import { useState } from "react";
-import { Pressable, ScrollView, Switch, Text, View } from "react-native";
+import { Alert, Platform, Pressable, ScrollView, Switch, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { apiFetch } from "@/src/api";
@@ -68,6 +69,30 @@ export default function Settings() {
   const onLogout = async () => {
     await logout();
     router.replace("/(auth)/login");
+  };
+
+  const onDeleteAccount = () => {
+    const doDelete = async () => {
+      try {
+        await apiFetch("/auth/me", { method: "DELETE" });
+        await logout();
+        router.replace("/(auth)/login");
+      } catch (e: any) {
+        toast.show(e?.message ?? "Could not delete account", "error");
+      }
+    };
+    if (Platform.OS === "web") {
+      if (typeof window === "undefined" || window.confirm("Delete your account permanently? This removes all your data and cannot be undone.")) doDelete();
+      return;
+    }
+    Alert.alert(
+      "Delete account?",
+      "This permanently removes your profile, posts, messages, wallet and all data. This cannot be undone.",
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Delete", style: "destructive", onPress: doDelete },
+      ],
+    );
   };
 
   const Row = ({ icon, label, onPress, tint }: { icon: React.ReactNode; label: string; onPress: () => void; tint?: string }) => (
@@ -179,6 +204,11 @@ export default function Settings() {
           <SignOut size={20} color={colors.error} />
           <Text style={styles.logoutText}>Log out</Text>
         </Pressable>
+
+        <Pressable testID="delete-account" onPress={onDeleteAccount} style={styles.deleteBtn}>
+          <Trash size={16} color={colors.muted} />
+          <Text style={styles.deleteText}>Delete account</Text>
+        </Pressable>
       </ScrollView>
     </View>
   );
@@ -203,4 +233,6 @@ const useStyles = makeStyles((colors) => ({
   langTextActive: { color: colors.onBrandPrimary },
   logoutBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: spacing.sm, marginTop: spacing.xl, paddingVertical: spacing.md, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSecondary },
   logoutText: { color: colors.error, fontSize: 15, fontWeight: "700" },
+  deleteBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: spacing.sm, marginTop: spacing.lg, paddingVertical: spacing.md },
+  deleteText: { color: colors.muted, fontSize: 14, fontWeight: "600" },
 }));

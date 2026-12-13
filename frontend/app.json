@@ -13,7 +13,8 @@
       "infoPlist": {
         "NSCameraUsageDescription": "Take selfies and record videos to share",
         "NSMicrophoneUsageDescription": "Record voice messages and video audio",
-        "NSPhotoLibraryUsageDescription": "Share photos and videos from your gallery"
+        "NSPhotoLibraryUsageDescription": "Share photos and videos from your gallery",
+        "LSApplicationQueriesSchemes": ["tez", "phonepe", "paytmmp", "credpay", "bhim"]
       }
     },
     "android": {
