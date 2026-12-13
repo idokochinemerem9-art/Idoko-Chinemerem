@@ -94,10 +94,12 @@ REWARDS = {
 }
 FREE_LIMITS = {"post": 1, "like": 15, "comment": 15}
 PREMIUM_LIMITS = {"post": 50, "like": 500, "comment": 500}
-PREMIUM_PRICE = {"INR": 199, "NGN": 2760}
-AD_PRICE = {"INR": 127, "NGN": 450}
-WITHDRAW_MIN = {"INR": 100, "NGN": 2800}
-WITHDRAW_MAX = {"INR": 500000, "NGN": 1000000}
+PREMIUM_PRICE = {"INR": 199, "NGN": 2900}
+PREMIUM_PRICE_YEAR = {"INR": 2388, "NGN": 34600}
+AD_PRICE = {"INR": 127, "NGN": 1850}
+AD_PRICE_YEAR = {"INR": 1524, "NGN": 22100}
+WITHDRAW_MIN = {"INR": 100, "NGN": 1450}
+WITHDRAW_MAX = {"INR": 500000, "NGN": 7250000}
 PREMIUM_WINDOW_HOURS = 10
 
 PAYMENT_DETAILS = {
@@ -164,6 +166,7 @@ class WithdrawIn(BaseModel):
 class SubscribeIn(BaseModel):
     method: str
     reference: str = ""
+    plan: str = "monthly"
 
 
 class RoastIn(BaseModel):
@@ -184,6 +187,7 @@ class MessageIn(BaseModel):
     text: str = ""
     media_path: Optional[str] = None
     media_type: Optional[str] = None
+    keep: bool = False
 
 
 class ReactIn(BaseModel):
@@ -277,6 +281,7 @@ def public_user(u: dict) -> dict:
         "is_premium": is_premium_active(u),
         "wallet_balance": round(u.get("wallet_balance", 0.0), 2),
         "monetization_eligible": u.get("followers_count", 0) >= MONETIZATION_FOLLOWERS,
+        "verified": u.get("followers_count", 0) >= MONETIZATION_FOLLOWERS or bool(u.get("verified")),
     }
 
 
@@ -806,6 +811,9 @@ async def premium_status(user: dict = Depends(get_current_user)):
         "pending": bool(pending),
         "window_hours": PREMIUM_WINDOW_HOURS,
         "price": PREMIUM_PRICE[currency],
+        "price_year": PREMIUM_PRICE_YEAR[currency],
+        "ad_price": AD_PRICE[currency],
+        "ad_price_year": AD_PRICE_YEAR[currency],
         "currency": currency,
         "symbol": CURRENCY_SYMBOL[currency],
         "payment_details": PAYMENT_DETAILS[currency],
@@ -816,14 +824,13 @@ async def premium_status(user: dict = Depends(get_current_user)):
 @api.post("/premium/subscribe")
 async def subscribe(data: SubscribeIn, user: dict = Depends(get_current_user)):
     currency = user.get("currency", "INR")
-    # Premium does NOT activate here. We record a PENDING request that the app
-    # owner/admin must confirm after verifying the payment. Activation happens
-    # only through backend confirmation (admin) or a verified Razorpay payment.
+    plan = "yearly" if data.plan == "yearly" else "monthly"
+    amount = PREMIUM_PRICE_YEAR[currency] if plan == "yearly" else PREMIUM_PRICE[currency]
     existing = await db.payments.find_one({"user_id": user["_id"], "type": "premium", "status": "pending"})
     if existing:
         return {"ok": True, "status": "pending", "message": "Your request is already pending confirmation."}
     await db.payments.insert_one({
-        "_id": uuid.uuid4().hex, "user_id": user["_id"], "type": "premium", "amount": PREMIUM_PRICE[currency],
+        "_id": uuid.uuid4().hex, "user_id": user["_id"], "type": "premium", "amount": amount, "plan": plan,
         "currency": currency, "method": data.method, "reference": data.reference, "status": "pending",
         "created_at": now_utc().isoformat(),
     })
@@ -862,7 +869,7 @@ async def admin_premium_confirm(payment_id: str, admin: dict = Depends(require_a
         raise HTTPException(404, "Request not found")
     if rec["status"] == "active":
         return {"ok": True, "status": "active"}
-    until = await _activate_premium(rec["user_id"])
+    until = await _activate_premium(rec["user_id"], 365 if rec.get("plan") == "yearly" else 30)
     await db.payments.update_one({"_id": payment_id}, {"$set": {"status": "active", "activated_at": now_utc().isoformat(), "confirmed_by": admin["_id"]}})
     return {"ok": True, "status": "active", "premium_until": until}
 
@@ -963,13 +970,21 @@ def serialize_message(m: dict, viewer_id: str) -> dict:
     return {
         "id": m["_id"], "text": m.get("text", ""), "media_path": m.get("media_path"),
         "media_type": m.get("media_type"), "sender_id": m["sender_id"], "created_at": m["created_at"],
-        "reactions": counts, "my_reaction": reactions.get(viewer_id),
+        "reactions": counts, "my_reaction": reactions.get(viewer_id), "keep": bool(m.get("keep")),
     }
 
 
 @api.get("/conversations/{other_id}/messages")
 async def get_messages(other_id: str, user: dict = Depends(get_current_user)):
     cid = conv_id(user["_id"], other_id)
+    now = now_utc()
+    # Disappearing messages: expire seen ones whose minute is up (unless kept).
+    await db.messages.delete_many({"conversation_id": cid, "keep": {"$ne": True}, "expire_at": {"$ne": None, "$lt": now.isoformat()}})
+    # Mark the other person's messages as seen now and schedule their expiry.
+    await db.messages.update_many(
+        {"conversation_id": cid, "sender_id": other_id, "seen_at": None, "keep": {"$ne": True}},
+        {"$set": {"seen_at": now.isoformat(), "expire_at": (now + timedelta(seconds=60)).isoformat()}},
+    )
     msgs = await db.messages.find({"conversation_id": cid}).sort("created_at", 1).limit(200).to_list(length=200)
     other = await db.users.find_one({"_id": other_id})
     online, other_typing, last_seen = False, False, None
@@ -1057,6 +1072,7 @@ async def send_message(other_id: str, data: MessageIn, user: dict = Depends(get_
     msg = {
         "_id": uuid.uuid4().hex, "conversation_id": cid, "sender_id": user["_id"],
         "text": data.text, "media_path": data.media_path, "media_type": data.media_type,
+        "keep": data.keep, "seen_at": None, "expire_at": None,
         "created_at": now_utc().isoformat(),
     }
     await db.messages.insert_one(msg)
@@ -1240,8 +1256,8 @@ class VerifyIn(BaseModel):
     razorpay_signature: str
 
 
-async def _activate_premium(user_id: str):
-    until = (now_utc() + timedelta(days=30)).isoformat()
+async def _activate_premium(user_id: str, days: int = 30):
+    until = (now_utc() + timedelta(days=days)).isoformat()
     await db.users.update_one({"_id": user_id}, {"$set": {"premium_until": until}})
     return until
 

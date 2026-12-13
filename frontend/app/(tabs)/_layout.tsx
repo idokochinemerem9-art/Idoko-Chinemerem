@@ -2,11 +2,16 @@ import { BlurView } from "expo-blur";
 import * as Haptics from "expo-haptics";
 import { Tabs } from "expo-router";
 import { House, SmileyXEyes, User, Wallet } from "phosphor-react-native";
-import { Platform, Pressable, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { LayoutAnimation, Platform, Pressable, UIManager, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { makeStyles, radius, spacing, useTheme } from "@/src/theme";
 import { AssistantFab } from "@/src/components/AssistantFab";
+
+if (Platform.OS === "android" && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
 
 const ICONS: Record<string, any> = {
   index: House,
@@ -15,10 +20,40 @@ const ICONS: Record<string, any> = {
   profile: User,
 };
 
+const animate = () => {
+  if (Platform.OS !== "web") LayoutAnimation.configureNext(LayoutAnimation.create(220, "easeInEaseOut", "opacity"));
+};
+
 function FloatingTabBar({ state, navigation }: any) {
   const styles = useStyles();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  const [expanded, setExpanded] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const scheduleCollapse = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => { animate(); setExpanded(false); }, 3500);
+  };
+  const expand = () => { animate(); setExpanded(true); scheduleCollapse(); };
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+
+  const activeRoute = state.routes[state.index];
+  const ActiveIcon = ICONS[activeRoute?.name] ?? House;
+
+  if (!expanded) {
+    return (
+      <View style={[styles.wrap, { bottom: insets.bottom + spacing.sm }]} pointerEvents="box-none">
+        <Pressable testID="tabbar-expand" onPress={expand}>
+          <BlurView intensity={Platform.OS === "web" ? 0 : 40} tint="dark" style={[styles.bar, styles.collapsedBar]}>
+            <View style={[styles.iconWrap, styles.iconWrapActive]}>
+              <ActiveIcon size={24} weight="fill" color={colors.onBrandPrimary} />
+            </View>
+          </BlurView>
+        </Pressable>
+      </View>
+    );
+  }
 
   return (
     <View style={[styles.wrap, { bottom: insets.bottom + spacing.sm }]} pointerEvents="box-none">
@@ -30,6 +65,7 @@ function FloatingTabBar({ state, navigation }: any) {
             if (Platform.OS !== "web") Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
             const event = navigation.emit({ type: "tabPress", target: route.key, canPreventDefault: true });
             if (!focused && !event.defaultPrevented) navigation.navigate(route.name);
+            scheduleCollapse();
           };
           return (
             <Pressable key={route.key} testID={`tab-${route.name}`} onPress={onPress} style={styles.item}>
@@ -72,6 +108,7 @@ const useStyles = makeStyles((colors) => ({
     borderColor: colors.border,
     backgroundColor: Platform.OS === "web" ? "rgba(24,24,27,0.95)" : "rgba(24,24,27,0.5)",
   },
+  collapsedBar: { paddingHorizontal: spacing.xs },
   item: { paddingHorizontal: spacing.xs },
   iconWrap: {
     width: 52,
