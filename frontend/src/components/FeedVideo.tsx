@@ -92,7 +92,7 @@ export function FeedVideo({
 
   return (
     <View style={style}>
-      <VideoView player={player} style={StyleSheetFill()} contentFit="cover" nativeControls={false} allowsFullscreen={false} />
+      <VideoView player={player} style={StyleSheetFill()} contentFit="contain" nativeControls={false} allowsFullscreen={false} />
       <Pressable testID="video-mute-toggle" onPress={toggleMute} style={styles.muteBtn} hitSlop={8}>
         {muted ? <SpeakerSimpleSlash size={16} color="#FFFFFF" weight="fill" /> : <SpeakerSimpleHigh size={16} color="#FFFFFF" weight="fill" />}
       </Pressable>

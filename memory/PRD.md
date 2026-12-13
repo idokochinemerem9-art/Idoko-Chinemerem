@@ -1,4 +1,9 @@
-# Hello App — PRD
+# Hello App — PRD (now renamed to Olliqgram)
+
+## Rename stage (done this iteration)
+- Hello → **Olliqgram** (italic logo, larger red Q in header + loading splash + login). Assistant Hey → **Olliq** (flirty/charming, addresses users by @username). Videos play FULL-FRAME uncropped (FeedVideo contentFit=contain). app.json name=Olliqgram.
+- Deferred by user choice (do-not-overuse-credits): Paddle (not viable for India UPI — kept owner-confirm premium), 18+ age-gated unfiltered roast, all-chats-disappear-after-1-min, dynamic-island bottom bar, yearly + NGN pricing, blue-tick monetization, Instagram-style in-app editing, subscription history + admin dashboard.
+
 
 ## Original problem statement
 Hello App is a social-media + communication platform (inspired by TextUp + Snapchat) with:

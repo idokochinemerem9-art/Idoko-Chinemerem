@@ -27,7 +27,7 @@ function stopSpeak() {
 
 const GREETING: Msg = {
   role: "assistant",
-  content: "Hey! I'm your Hello assistant. Ask me anything, or tell me where to go — like \"open my wallet\" or \"how do I earn rewards?\"",
+  content: "Hey you 😏 I'm Olliq. Talk or type to me — ask me anything, or tell me where to go, like \"open my wallet\" or \"how do I earn rewards?\"",
 };
 
 export function AssistantSheet() {
@@ -135,7 +135,7 @@ export function AssistantSheet() {
               <View style={styles.headerLeft}>
                 <View style={styles.avatarDot}><Sparkle size={18} weight="fill" color={colors.onBrandPrimary} /></View>
                 <View>
-                  <Text style={styles.title}>Hey</Text>
+                  <Text style={styles.title}>Olliq</Text>
                   <Text style={styles.subtitle}>{voiceEnabled ? `Voice on · ${voiceGender === "male" ? "Male" : "Female"}` : "Voice off"}</Text>
                 </View>
               </View>

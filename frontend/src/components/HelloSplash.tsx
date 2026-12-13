@@ -28,7 +28,7 @@ export function HelloSplash() {
       <Animated.View style={[styles.logo, hStyle]}>
         <Text style={styles.h}>H</Text>
       </Animated.View>
-      <Text style={styles.wordmark}>Hello</Text>
+      <Text style={[styles.wordmark, { fontStyle: "italic" }]}>Olli<Text style={{ color: "#E11D48" }}>q</Text>gram</Text>
     </View>
   );
 }

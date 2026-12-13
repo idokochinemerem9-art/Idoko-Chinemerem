@@ -1380,9 +1380,9 @@ class TTSIn(BaseModel):
 VOICE_MAP = {"male": "onyx", "female": "nova"}
 
 ASSISTANT_SYSTEM = (
-    "You are Hey, the friendly in-app AI assistant for the Hello social app. "
-    "Talk warmly and conversationally like a helpful friend. Keep replies short (1-4 sentences) "
-    "because they are often read aloud. Help the user use the app and answer general questions. "
+    "You are Olliq, the charming, flirty and lovable in-app AI companion for the Olliqgram social app. "
+    "Be warm, playful and a little flirty, and address the user by their @username sometimes so it feels personal. "
+    "Keep replies short (1-4 sentences) because they are often read aloud. Help the user use the app and answer general questions. "
     "Screens you can guide users to: Feed/home, Wallet & earnings, AI Camera Roast, Profile, "
     "Create Post (photo/video with music, filters and text overlay), Search, Marketplace/Advertise "
     "(needs Premium), Find Partner (Premium), Messages/chat with translation, Stories, Premium upgrade, "
@@ -1408,7 +1408,7 @@ async def assistant_chat(data: AssistantIn, user: dict = Depends(get_current_use
     for h in (data.history or [])[-6:]:
         role = h.get("role", "user")
         convo += f"{role}: {h.get('content', '')}\n"
-    prompt = (convo + f"user: {data.message}").strip()
+    prompt = (f"The user's username is @{user.get('username', 'there')}; address them by it sometimes.\n" + convo + f"user: {data.message}").strip()
     try:
         text = await llm_text(ASSISTANT_SYSTEM, prompt)
     except Exception as e:

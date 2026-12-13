@@ -52,7 +52,7 @@ export default function Login() {
           </LinearGradient>
         </View>
         <Text style={styles.title}>Welcome back</Text>
-        <Text style={styles.subtitle}>Sign in to Hello — create, connect & earn.</Text>
+        <Text style={styles.subtitle}>Sign in to Olliqgram — create, connect & earn.</Text>
 
         <View style={styles.form}>
           <Text style={styles.label}>Email</Text>
@@ -80,7 +80,7 @@ export default function Login() {
         </View>
 
         <View style={styles.footer}>
-          <Text style={styles.footerText}>New to Hello? </Text>
+          <Text style={styles.footerText}>New to Olliqgram? </Text>
           <Link href="/(auth)/register" asChild>
             <Text testID="go-to-register-link" style={styles.footerLink}>Create account</Text>
           </Link>

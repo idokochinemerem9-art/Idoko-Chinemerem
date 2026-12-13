@@ -62,7 +62,7 @@ export default function Feed() {
       {/* Sticky header */}
       <BlurView intensity={Platform.OS === "web" ? 0 : 50} tint="dark" style={[styles.header, { paddingTop: insets.top + spacing.sm }]}>
         <View style={styles.headerRow}>
-          <Text style={styles.logo}>Hello<Text style={{ color: colors.brand }}>.</Text></Text>
+          <Text style={styles.logo}>Olli<Text style={styles.logoQ}>q</Text>gram</Text>
           <View style={styles.headerActions}>
             <Pressable testID="feed-marketplace-button" onPress={() => router.push("/marketplace")} hitSlop={8}>
               <Storefront size={24} color={colors.onSurface} />
@@ -136,7 +136,8 @@ const useStyles = makeStyles((colors) => ({
     borderBottomColor: colors.divider,
   },
   headerRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  logo: { color: colors.onSurface, fontSize: 26, fontWeight: "800", letterSpacing: -0.5 },
+  logo: { color: colors.onSurface, fontSize: 25, fontWeight: "800", fontStyle: "italic", letterSpacing: -0.3 },
+  logoQ: { color: colors.brand, fontSize: 30, fontWeight: "900", fontStyle: "italic" },
   headerActions: { flexDirection: "row", alignItems: "center", gap: spacing.lg },
   chipsRow: { flexDirection: "row", gap: spacing.sm, marginTop: spacing.md },
   chip: { height: 36, paddingHorizontal: spacing.lg, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border, alignItems: "center", justifyContent: "center", flexShrink: 0 },
